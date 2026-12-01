@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; background: #FFFFFF; overflow: hidden; }
 body { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
 #view { display: block; flex: 0 0 auto; }
 #bar { --cell: 48px; --barh: 48px; flex: 0 0 auto; display: grid; grid-template-columns: repeat(6, calc(var(--cell) * 1.5)); height: var(--barh);
-  margin-top: calc(var(--cell) * 0.1); margin-bottom: calc(var(--cell) * 0.1); align-items: stretch; justify-items: stretch; }
+  margin-top: calc(var(--cell) * 0.1); margin-bottom: 0; align-items: stretch; justify-items: stretch; }
 #bar button { width: auto; height: auto; margin: 0 0 0 -2px; padding: 0; border: 2px solid #000000; border-radius: 0; background: #FFFFFF; cursor: pointer;
   display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
 #bar button:first-child { margin-left: 0; }
@@ -551,21 +551,22 @@ function frame(tsume, banno, tate) {
 }
 
 // 画面に合わせて配置を選び、盤と部品の大きさと位置を決める。縦の配置かどうかを返す。
-// 部品は盤の 9 筋にそろえる (幅は升目の幅と同じ)。部品の高さ (上下の余白こみ) は、升の横幅の 1.2 倍を見込む。
+// 部品は盤の 9 筋にそろえる (幅は升目の幅と同じ)。部品の高さ (盤との間のすき間こみ) は、升の横幅の 1.1 倍を見込む。
 // 縦の配置では、画面の縦の余りを使って、ボタンを升の横幅の UI_TALL 倍まで高くする。
-const UI_UNITS = CELL_W * 1.2, UI_TALL = 1.6;
+const UI_UNITS = CELL_W * 1.1, UI_TALL = 1.6;
 function layout(tsume, banno) {
   const W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
-  const scaleOf = f => Math.min(W / f[2], H / (f[3] + UI_UNITS));
+  const pad = Math.max(10, H * 0.025);                             // 画面の端との間に残す余白 (上下。横の配置では左右も)
+  const scaleOf = (f, t) => Math.min((W - (t ? 0 : 2 * pad)) / f[2], (H - 2 * pad) / (f[3] + UI_UNITS));
   const yoko = frame(tsume, banno, false), tateF = frame(tsume, banno, true);
-  const tate = scaleOf(tateF) > scaleOf(yoko) * 1.0001;            // 盤が大きく描けるほう
-  const f = tate ? tateF : yoko, scale = scaleOf(f);
+  const tate = scaleOf(tateF, true) > scaleOf(yoko, false) * 1.0001;   // 盤が大きく描けるほう
+  const f = tate ? tateF : yoko, scale = scaleOf(f, tate);
   const svg = document.getElementById("view"), bar = document.getElementById("bar");
   svg.setAttribute("viewBox", f.map(num).join(" "));
   svg.style.width = f[2] * scale + "px"; svg.style.height = f[3] * scale + "px";
   const left = (W - f[2] * scale) / 2;
   svg.style.marginLeft = left + "px";
-  const cell = CELL_W * scale, free = H - f[3] * scale - cell * 0.2;
+  const cell = CELL_W * scale, free = H - 2 * pad - f[3] * scale - cell * 0.1;
   bar.style.setProperty("--cell", cell + "px");
   bar.style.setProperty("--barh", (tate ? Math.min(Math.max(cell, free), cell * UI_TALL) : cell) + "px");
   bar.style.marginLeft = left + (-C.BOARD_W / 2 + C.MARGIN - f[0]) * scale + "px";
