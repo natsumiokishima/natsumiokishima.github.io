@@ -647,8 +647,20 @@ function main() {
   sound.preload = "auto";
   const step = () => { const before = n; go(n + 1);
                        if (n > before) { try { sound.currentTime = 0; const p = sound.play(); if (p) p.catch(() => {}); } catch (e) {} } };
+  // 自動再生で鳴らせるように、ボタンを押した操作の中で、音を消したまま一度再生を始めておく (一度うまくいけば、あとはしない)。
+  let unlocked = false;
+  const unlock = () => {
+    if (unlocked) return;
+    try {
+      sound.muted = true;
+      const p = sound.play();
+      const done = ok => { sound.pause(); sound.currentTime = 0; sound.muted = false; unlocked = ok; };
+      if (p) p.then(() => done(true)).catch(() => done(false)); else done(true);
+    } catch (e) { sound.muted = false; }
+  };
   const tick = () => { step(); if (n >= moves.length) stop(); };
   const play = () => { if (!moves.length) return;
+                       unlock();
                        if (n >= moves.length) go(0);
                        timer = setInterval(tick, SECONDS[sec] * 1000);
                        el("i-play").style.display = "none"; el("i-stop").style.display = ""; };
