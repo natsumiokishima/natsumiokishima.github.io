@@ -95,6 +95,7 @@ const MAX_ROWS_FALLBACK = 4;
 const SUUJI_ADV = [27.831, 27.831, 27.831, 27.831, 27.831, 27.831, 27.831, 27.831, 27.831, 27.831];       // 数字ごとの送り幅 (厘)
 const SUUJI_GAP = 6.0;       // 駒の升と数字の間、数字と枠の端の間 (厘)
 const KOMADAI_MAX = 14;
+const SOUND_FILE = "piece-move.mp3";   // 駒音のファイル (このページと同じフォルダ)
 const SUUJI_H = 34.0;           // 数字の字面の高さ (厘)
 const COUNT_OVER = false;     // 縦の配置の枚数の数字を、駒に重ねて書くか (false なら、駒尻の側に別の行として書く)   // 駒台に載せる持ち駒の枚数の上限 (これを超えたら万能モード)
 
@@ -641,7 +642,12 @@ function main() {
   const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; }
                        el("i-play").style.display = ""; el("i-stop").style.display = "none"; };
   const go = k => { n = Math.min(Math.max(k, 0), moves.length); show(); };
-  const tick = () => { go(n + 1); if (n >= moves.length) stop(); };
+  // 駒音。1 手進んだときに鳴らす (ファイルが無い、鳴らせない、のときは何もしない)。
+  const sound = new Audio(SOUND_FILE);
+  sound.preload = "auto";
+  const step = () => { const before = n; go(n + 1);
+                       if (n > before) { try { sound.currentTime = 0; const p = sound.play(); if (p) p.catch(() => {}); } catch (e) {} } };
+  const tick = () => { step(); if (n >= moves.length) stop(); };
   const play = () => { if (!moves.length) return;
                        if (n >= moves.length) go(0);
                        timer = setInterval(tick, SECONDS[sec] * 1000);
@@ -650,7 +656,7 @@ function main() {
                        if (timer !== null) { clearInterval(timer); timer = setInterval(tick, SECONDS[sec] * 1000); } };
   el("b-first").onclick = () => { stop(); go(0); };
   el("b-prev").onclick = () => { stop(); go(n - 1); };
-  el("b-next").onclick = () => { stop(); go(n + 1); };
+  el("b-next").onclick = () => { stop(); step(); };
   el("b-last").onclick = () => { stop(); go(moves.length); };
   el("b-play").onclick = () => { if (timer !== null) stop(); else play(); };
   el("b-sec").onclick = () => speed(1);
