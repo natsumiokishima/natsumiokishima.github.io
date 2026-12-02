@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<!-- practice_mate  version 2026-12-03.1 (pre-release) -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mate in One</title>
+<link rel="stylesheet" href="lib/cm-chessboard/assets/chessboard.css">
+<link rel="stylesheet" href="lib/cm-chessboard/assets/extensions/markers/markers.css">
+<link rel="stylesheet" href="lib/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css">
+<style>
+/*
+  画面の設計は、ChatGPT の講評 4 つ (2026-12-02〜03、Coralia 提供) の提案を全面的に採用したもの。
+    1. CHESS PUZZLE / UI DESIGN REVIEW        横長の画面 (PC) の寸法・配色・パネル
+    2. CHESS TACTICS / MOBILE UI DESIGN        縦長の画面 (スマートフォン)
+    3. MATE IN ONE / SESSION DESIGN            10・25・50 問のセッション (メニュー、学習中、終了)、保存の決まり
+
+  寸法はすべて単位 u で決める。
+    横長の画面: u = 盤の 1 辺の 1/8。枠 16u × 9u (基準 1920 × 1080 で u = 120px)。
+        水平: 余白 0.4u (48) + 盤 8u (960) + 間隔 0.4u (48) + パネル 6.8u (816) + 余白 0.4u (48)
+        垂直: 余白 0.5u (60) + 盤 8u (960) + 余白 0.5u (60)。パネルの上下の端は盤とそろえる。
+        パネルの内側の余白 0.4u (48)、角丸 u/6 (20)。主題 / 手番 / 補助 = 0.533u / 0.233u / 0.2u (64 / 28 / 24)。操作の印 0.267u (32)。
+    縦長の画面: u = 升の 1 辺。基準は画面の幅 390 CSS px で u = 46px (u = 画面の幅 / 8.478)。盤 8u (368)、左右の余白 各 0.239u (11)。
+        ボタンの高さ 1.3u (60。56px より小さくしない)、印 0.57u (26。24px より小さくしない)。下の端にセーフエリアを空ける。
+        学習中の画面に要る高さの合計は 13.8u。高さが足りない画面では u を小さくする。
+  枠の全体が画面に収まる最大の u を使う。
+
+  画面は 3 つ: メニュー (#menu)、学習中 (#frame)、終了 (#complete)。同時に出すのは 1 つ。
+  色 (講評の提案値): 画面の地 #EDF3F2、パネル #FAFCFB、盤の明るい升 #E8E5DA、盤の暗い升 #A3B7AC、文字 #263E3C、アクセント #438F89。
+     縦長の画面のボタンと状態の面 #DDE7E3 (講評の図に近い色)。
+     文字はすべて #263E3C (アクセント色の地の上は #FFFFFF)。階層は大きさと太さで付ける。
+*/
+html, body { margin: 0; height: 100%; background: #EDF3F2; overflow: hidden;
+             font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #263E3C; }
+body {
+  --u: min(100vw / 16, 100dvh / 9);
+  --pad: calc(var(--u) * 0.4); --radius: calc(var(--u) / 6);
+  --fs-main: calc(var(--u) * 0.533); --fs-side: calc(var(--u) * 0.233); --fs-sub: calc(var(--u) * 0.2); --icon: calc(var(--u) * 0.267);
+  --bar: calc(var(--u) * 0.6); --btn: calc(var(--u) * 0.75);
+}
+[hidden] { display: none !important; }
+button { font-family: inherit; color: inherit; }
+
+/* ---------------- 共通の部品 */
+.label { font-size: var(--fs-sub); line-height: 1.5; font-weight: 700; letter-spacing: 0.04em; }
+.track { height: calc(var(--u) * 0.08); border-radius: calc(var(--u) * 0.04); background: #DDE7E3; overflow: hidden; }
+.track > div { height: 100%; width: 0; background: #438F89; border-radius: inherit; }
+.action { border: 0; border-radius: calc(var(--radius) * 0.6); background: #DDE7E3; font-size: var(--fs-side); font-weight: 700;
+          height: var(--btn); padding: 0 calc(var(--u) * 0.3); cursor: pointer; }
+.action.primary { background: #438F89; color: #FFFFFF; }
+.action:disabled { cursor: default; opacity: 0.45; }
+
+/* ---------------- メニューと終了の画面 (1 枚のカード) */
+.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+.card { box-sizing: border-box; width: calc(var(--u) * 12); padding: calc(var(--u) * 0.6); background: #FAFCFB; border-radius: var(--radius);
+        display: flex; flex-direction: column; }
+.title { font-size: var(--fs-main); line-height: 1.3; font-weight: 700; margin-top: calc(var(--u) * 0.1); }
+.meta { font-size: var(--fs-side); line-height: 1.5; }
+.meta .narrow { display: none; }
+#menu .track { margin-top: calc(var(--u) * 0.2); }
+#sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--u) * 0.2); margin-top: calc(var(--u) * 0.3); }
+.size { border: 0; text-align: left; padding: calc(var(--u) * 0.26) calc(var(--u) * 0.3); border-radius: calc(var(--radius) * 0.6);
+        background: #EDF3F2; cursor: pointer; display: flex; flex-direction: column; }
+.size .name { font-size: var(--fs-sub); line-height: 1.5; font-weight: 700; }
+.size .count { font-size: calc(var(--u) * 0.4); line-height: 1.4; font-weight: 700; }
+.size .time { font-size: var(--fs-sub); line-height: 1.5; margin-top: calc(var(--u) * 0.1); }
+.size.selected { background: #438F89; color: #FFFFFF; }
+#notice { font-size: var(--fs-sub); line-height: 1.5; margin-top: calc(var(--u) * 0.25); }
+#menu-actions { display: flex; align-items: center; gap: calc(var(--u) * 0.2); margin-top: calc(var(--u) * 0.35); flex-wrap: wrap; }
+#menu-actions .action { min-width: calc(var(--u) * 3); }
+#order { font-size: var(--fs-side); margin-left: calc(var(--u) * 0.1); }
+
+#complete .card { width: calc(var(--u) * 6.8); }
+#complete .label { text-transform: uppercase; }
+#c-count { font-size: calc(var(--u) * 0.8); line-height: 1.2; font-weight: 700; margin-top: calc(var(--u) * 0.2); }
+#c-caption { font-size: var(--fs-side); line-height: 1.5; }
+#c-lines { font-size: var(--fs-side); line-height: 1.6; margin-top: calc(var(--u) * 0.25); }
+#c-solved::after { content: "\00a0\00a0/\00a0\00a0"; }
+#c-skipped, #c-overall { display: block; }
+#c-overall { margin-top: calc(var(--u) * 0.15); }
+#complete-actions { display: flex; flex-direction: column; gap: calc(var(--u) * 0.15); margin-top: calc(var(--u) * 0.4); }
+
+/* ---------------- 学習中の画面 */
+#frame { width: calc(var(--u) * 16); height: calc(var(--u) * 9); margin: 0 auto; position: relative; }
+#board { position: absolute; left: var(--pad); top: calc(var(--u) * 0.5); width: calc(var(--u) * 8); height: calc(var(--u) * 8); }
+#panel {
+  position: absolute; left: calc(var(--u) * 8.8); top: calc(var(--u) * 0.5); width: calc(var(--u) * 6.8); height: calc(var(--u) * 8);
+  box-sizing: border-box; padding: var(--pad); background: #FAFCFB; border-radius: var(--radius);
+  display: flex; flex-direction: column;
+}
+#session-row { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-side); line-height: 1.5; font-weight: 700; }
+#exit-top { display: none; }
+#progress { margin-top: calc(var(--u) * 0.12); flex: none; }
+#side { font-size: var(--fs-side); line-height: 1.5; margin-top: calc(var(--u) * 0.35); display: flex; align-items: center; }
+#dot { width: 0.62em; height: 0.62em; border-radius: 50%; box-sizing: border-box; margin-right: 0.45em;
+       border: calc(var(--u) * 0.02) solid #263E3C; flex: none; }
+#dot.black { background: #263E3C; }
+#dot.white { background: #FFFFFF; }
+#dot.none { display: none; }
+#main { font-size: var(--fs-main); line-height: 1.3; font-weight: 700; margin-top: calc(var(--u) * 0.04); }
+#status { margin-top: calc(var(--u) * 0.4); padding: calc(var(--u) * 0.24) calc(var(--u) * 0.3); background: #EDF3F2;
+          border-radius: calc(var(--radius) * 0.6); font-size: var(--fs-side); line-height: 1.5; min-height: 0; overflow-y: auto; }
+#moves { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 0.1); }
+#moves:not(:empty) { margin-top: calc(var(--u) * 0.12); }
+#moves .answer { padding: 0 0.5em; border-radius: calc(var(--radius) * 0.4); background: #FAFCFB; font-weight: 700; }
+#moves .answer.current { background: #438F89; color: #FFFFFF; }
+#exit { margin-top: calc(var(--u) * 0.2); height: var(--bar); background: #EDF3F2; flex: none; }
+#buttons { margin-top: auto; height: var(--bar); flex: none; display: grid; grid-template-columns: repeat(5, 1fr);
+           background: #EDF3F2; border-radius: calc(var(--radius) * 0.6); padding: calc(var(--u) * 0.05); gap: 0; }
+#exit + #buttons { margin-top: calc(var(--u) * 0.2); }
+#panel > .spacer { flex: 1 1 0; min-height: calc(var(--u) * 0.2); }
+#buttons button { border: 0; background: transparent; padding: 0; border-radius: calc(var(--radius) * 0.45); cursor: pointer;
+                  font-size: var(--fs-side); font-weight: 700; }
+#buttons svg { height: var(--icon); fill: #263E3C; stroke: #263E3C; display: block; margin: 0 auto; }
+#buttons button:disabled { cursor: default; }
+#buttons button:disabled svg { opacity: 0.28; }
+#buttons button.primary { background: #438F89; color: #FFFFFF; }
+#buttons button.primary svg { fill: #FFFFFF; stroke: #FFFFFF; }
+#buttons .word { display: none; }
+#buttons button.finish svg { display: none; }
+#buttons button.finish .word { display: inline; }
+
+/* ---------------- 縦長の画面 (スマートフォン) */
+@media (max-aspect-ratio: 1/1) {
+  body { --u: min(100vw / 8.478, 100dvh / 13.8);
+         --fs-main: calc(var(--u) * 0.57); --fs-side: calc(var(--u) * 0.33); --fs-sub: calc(var(--u) * 0.28);
+         --icon: max(24px, calc(var(--u) * 0.57)); --bar: max(56px, calc(var(--u) * 1.3)); --btn: max(56px, calc(var(--u) * 1.3)); }
+  /* メニューと終了: 画面いっぱいに使い、ボタンを下の端に置く。収まらないときは中身をスクロールする。 */
+  .screen { align-items: stretch; }
+  .card, #complete .card { width: calc(var(--u) * 8.478); margin: 0 auto; background: transparent; border-radius: 0; overflow-y: auto;
+          padding: calc(var(--u) * 0.26) calc(var(--u) * 0.239) calc(var(--u) * 0.26 + env(safe-area-inset-bottom)); }
+  .card > .label { display: none; }
+  .title { margin-top: 0; }
+  .meta .wide { display: none; }
+  .meta .narrow { display: inline; }
+  /* 問題数のカード: 高さ 2.43u (112px)。ボタンが 3 つ並んで高さが足りないときは、1.5u まで縮める。 */
+  #sizes { display: flex; flex-direction: column; flex: 0 1 calc(var(--u) * 7.69); min-height: calc(var(--u) * 4.9); margin-top: calc(var(--u) * 0.3); }
+  .size { background: #FAFCFB; flex: 1 1 0; justify-content: center; padding: 0 calc(var(--u) * 0.35); }
+  .size .name { order: 2; font-size: var(--fs-side); font-weight: 400; }
+  .size .count { order: 1; font-size: calc(var(--u) * 0.55); }
+  .size .time { display: none; }
+  #menu-actions { flex-direction: column-reverse; align-items: stretch; flex-wrap: nowrap; margin-top: auto; padding-top: calc(var(--u) * 0.3); }
+  #order { display: none; }
+  #complete .label { text-transform: none; display: block; font-size: var(--fs-main); letter-spacing: 0; }
+  #c-count { font-size: calc(var(--u) * 1.1); }
+  #c-caption { display: none; }
+  #c-lines { font-size: calc(var(--u) * 0.42); }
+  #c-solved, #c-revealed { display: block; }
+  #c-solved::after { content: none; }
+  #c-overall { font-size: var(--fs-side); }
+  #complete-actions { margin-top: auto; padding-top: calc(var(--u) * 0.3); gap: calc(var(--u) * 0.2); }
+  /* 学習中: 上から 進み具合と Save & exit、主題と手番、盤、状態・答え、操作のボタン (下の端に固定)。 */
+  #frame { width: calc(var(--u) * 8.478); height: 100dvh; box-sizing: border-box;
+           padding: calc(var(--u) * 0.2) calc(var(--u) * 0.239) calc(var(--u) * 0.26 + env(safe-area-inset-bottom));
+           display: flex; flex-direction: column; }
+  #panel { display: contents; }
+  #session-row { order: 1; flex: none; height: max(44px, calc(var(--u) * 0.96)); }
+  #exit-top { display: block; border: 0; background: transparent; font-size: var(--fs-sub); font-weight: 400; cursor: pointer;
+              height: 100%; padding: 0 0 0 calc(var(--u) * 0.9); }
+  #progress { order: 2; margin-top: 0; }
+  #head { order: 3; display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: baseline; flex: none;
+          margin-top: calc(var(--u) * 0.1); }
+  #side { margin-top: 0; }
+  #main { margin-top: 0; }
+  #board { order: 4; position: static; flex: none; width: calc(var(--u) * 8); height: calc(var(--u) * 8); margin-top: calc(var(--u) * 0.1); }
+  #status { order: 5; flex: 1 1 0; margin-top: calc(var(--u) * 0.2); padding: calc(var(--u) * 0.2) calc(var(--u) * 0.26); background: #FAFCFB; }
+  #message { font-size: calc(var(--u) * 0.3); }
+  #moves .answer { font-size: calc(var(--u) * 0.43); background: #EDF3F2; }
+  #exit, #panel > .spacer { display: none; }
+  #buttons, #exit + #buttons { order: 6; margin-top: calc(var(--u) * 0.2); background: transparent; padding: 0; border-radius: 0; gap: calc(var(--u) * 0.17); }
+  #buttons button { background: #DDE7E3; }
+  #buttons button.primary { background: #438F89; }
+}
+/* 盤 (講評の提案値)。外枠は弱く、薄い陰影。 */
+.cm-chessboard.default .board .square.white { fill: #E8E5DA; }
+.cm-chessboard.default .board .square.black { fill: #A3B7AC; }
+.cm-chessboard.default.border-type-frame .board .border { fill: #EDF3F2; stroke: none; }
+.cm-chessboard.default.border-type-none .board .border { fill: #A3B7AC; stroke: none; }
+.cm-chessboard.default.border-type-frame .board .border-inner { fill: #A3B7AC; stroke: none;
+    filter: drop-shadow(0 calc(var(--u) * 0.03) calc(var(--u) * 0.08) rgba(38, 62, 60, 0.22)); }
+.cm-chessboard.default .coordinates .coordinate,
+.cm-chessboard.default .coordinates .coordinate.white,
+.cm-chessboard.default .coordinates .coordinate.black { fill: #263E3C; font-weight: 700; }
+.cm-chessboard .markers .marker.marker-frame { stroke: #438F89; stroke-width: 2.4px; opacity: 1; }
+</style>
+</head>
+<body>
+<!-- メニュー -->
+<div id="menu" class="screen" hidden>
+  <div class="card">
+    <div class="label">CHESS TACTICS</div>
+    <div class="title">Mate in One</div>
+    <div class="meta"><span class="wide" id="menu-meta"></span><span class="narrow" id="menu-meta-narrow"></span></div>
+    <div class="track"><div id="menu-fill"></div></div>
+    <div id="sizes"></div>
+    <div id="notice" hidden></div>
+    <div id="menu-actions">
+      <button id="resume" class="action primary" hidden></button>
+      <button id="start" class="action"></button>
+      <button id="review" class="action">Review</button>
+      <span id="order">Order: Unseen first</span>
+    </div>
+  </div>
+</div>
+<!-- 学習中 -->
+<div id="frame" hidden>
+  <div id="board"></div>
+  <div id="panel">
+    <div id="session-row"><span id="session-count"></span><button id="exit-top">Save &amp; exit</button></div>
+    <div id="progress" class="track"><div id="progress-fill"></div></div>
+    <div id="head">
+      <div id="side"><span id="dot"></span><span id="side-text"></span></div>
+      <div id="main"></div>
+    </div>
+    <div id="status"><div id="message"></div><div id="moves"></div></div>
+    <div class="spacer"></div>
+    <button id="exit" class="action">Save &amp; exit</button>
+    <div id="buttons">
+      <button id="prev-puzzle" aria-label="previous puzzle"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="3" height="16" stroke="none"/><path d="M18 5l-7 7 7 7" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="back" aria-label="back"><svg viewBox="0 0 24 24"><path d="M15.5 5l-7 7 7 7" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="play" aria-label="show answer / replay"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z" stroke="none"/></svg></button>
+      <button id="forward" aria-label="forward"><svg viewBox="0 0 24 24"><path d="M8.5 5l7 7-7 7" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="next-puzzle" aria-label="next puzzle"><svg viewBox="0 0 24 24"><rect x="16" y="4" width="3" height="16" stroke="none"/><path d="M6 5l7 7-7 7" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="word">Finish</span></button>
+    </div>
+  </div>
+</div>
+<!-- 終了 -->
+<div id="complete" class="screen" hidden>
+  <div class="card">
+    <div class="label">Session complete</div>
+    <div id="c-count"></div>
+    <div id="c-caption">Puzzles completed</div>
+    <div id="c-lines"><span id="c-solved"></span><span id="c-revealed"></span><span id="c-skipped"></span><span id="c-overall"></span></div>
+    <div id="complete-actions">
+      <button id="review-last" class="action primary"></button>
+      <button id="to-menu" class="action">Back to menu</button>
+    </div>
+  </div>
+</div>
+<!-- 部品と問題は、モジュールではなく、ふつうのスクリプトで読み込む。PC 上のファイルを直接開いても、GitHub に置いても動く。 -->
+<script src="lib/chess-lib.js"></script>
+<script src="js/mate_in_one.js"></script>
+<script>
+const {Chessboard, COLOR, INPUT_EVENT_TYPE, BORDER_TYPE, Markers, PromotionDialog, PROMOTION_DIALOG_RESULT_TYPE, Chess} = ChessLib
+ChessLib.installSprites()                      // 駒とマーカーの絵をページに入れる (絵のファイルを読みに行かない)
+
+const EMPTY = "8/8/8/8/8/8/8/8"
+const REPLAY_MS = 1000                         // 答えの再生で、問題の局面を見せておく時間 (ミリ秒)
+const puzzles = MATE_IN_ONE
+const el = id => document.getElementById(id)
+const moves = el("moves")
+
+// ================================================================ 問題の ID
+// 配列の添字ではなく、局面 (FEN) と正解の手から作る。データを作り直して順番が変わっても、同じ問題は同じ ID になる。
+// 同じ ID が 2 つできたときは、後のものに -2、-3 … を付ける。
+function hash(text) {                            // FNV-1a (32 ビット) を 16 進 8 桁で
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+  return h.toString(16).padStart(8, "0")
+}
+const idOf = []                                  // 添字 → ID
+const indexOf = new Map()                        // ID → 添字
+puzzles.forEach((p, i) => {
+  const base = hash(p.fen + "|" + p.answers.join(","))
+  let id = base
+  for (let n = 2; indexOf.has(id); n++) id = base + "-" + n
+  idOf.push(id); indexOf.set(id, i)
+})
+const DATA_VERSION = puzzles.length + ":" + hash(idOf.join(","))
+
+// ================================================================ 保存 (localStorage)
+// 保存するもの: 保存の形式の版、データの版、選んでいる問題数、問題ごとの最後の判定、進行中のセッション、終了したセッションの結果、出している画面。
+// 移動・解答のたびにすぐ保存する。保存できないブラウザーでは、メニューに知らせを出し、このタブを開いている間だけ続ける。
+const STORAGE_KEY = "chess/practice_mate"
+const STORAGE_FORMAT = 1
+const SIZES = [{n: 10, name: "Quick", time: "2–5 min"}, {n: 25, name: "Standard", time: "4–13 min"}, {n: 50, name: "Intensive", time: "8–25 min"}]
+let storageOk = true
+let lost = 0                                     // 保存してあったセッションの問題のうち、いまのデータに無い数
+let state = {format: STORAGE_FORMAT, data: DATA_VERSION, size: 25, verdict: {}, session: null, last: null, screen: "menu"}
+
+function save() {
+  state.data = DATA_VERSION
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch (e) { storageOk = false }
+}
+function restore() {
+  let saved = null
+  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) } catch (e) { storageOk = false }
+  try { localStorage.setItem(STORAGE_KEY + "/test", "1"); localStorage.removeItem(STORAGE_KEY + "/test") } catch (e) { storageOk = false }
+  if (!saved || saved.format !== STORAGE_FORMAT) return
+  state = Object.assign(state, saved)
+  if (!SIZES.some(s => s.n === state.size)) state.size = 25
+  // いまのデータに無い問題を外す
+  for (const id of Object.keys(state.verdict)) if (!indexOf.has(id)) delete state.verdict[id]
+  const s = state.session
+  if (s) {
+    const before = s.ids.slice(0, s.pos).filter(id => !indexOf.has(id)).length
+    const kept = s.ids.filter(id => indexOf.has(id))
+    lost = s.ids.length - kept.length
+    s.ids = kept
+    s.pos = Math.max(0, Math.min(s.pos - before, kept.length - 1))
+    if (kept.length === 0) { state.session = null; if (state.screen === "active") state.screen = "menu" }
+  } else if (state.screen === "active") state.screen = "menu"
+  if (state.last) state.last.review = state.last.review.filter(id => indexOf.has(id))
+  if (state.screen === "complete" && !state.last) state.screen = "menu"
+}
+
+// ================================================================ 画面の切り替え
+let token = 0                                    // 画面や問題が変わるたびに増やす。遅れて届いた処理 (成りの選択など) を捨てるため
+function showScreen(name) {
+  stop(); token++
+  if (board) board.disableMoveInput()
+  state.screen = name
+  el("menu").hidden = name !== "menu"
+  el("frame").hidden = name !== "active"
+  el("complete").hidden = name !== "complete"
+  if (name === "menu") renderMenu()
+  if (name === "complete") renderComplete()
+  if (name === "active") { makeBoard(); load(state.session.pos) }
+  save()
+}
+
+// ================================================================ メニュー
+const plural = n => n + (n === 1 ? " puzzle" : " puzzles")
+const doneCount = () => Object.keys(state.verdict).length
+const unseen = () => idOf.filter(id => !(id in state.verdict))
+const reviewable = () => idOf.filter(id => state.verdict[id] === "revealed" || state.verdict[id] === "skipped")
+
+function renderMenu() {
+  const total = puzzles.length, done = doneCount()
+  el("menu-meta").textContent = plural(total) + "  |  " + done + " completed"
+  el("menu-meta-narrow").textContent = done + " / " + total + " completed"
+  el("menu-fill").style.width = (total ? done / total * 100 : 0) + "%"
+  el("sizes").replaceChildren(...SIZES.map(s => {
+    const b = document.createElement("button"); b.className = "size" + (s.n === state.size ? " selected" : "")
+    for (const [cls, text] of [["name", s.name], ["count", plural(s.n)], ["time", s.time]]) {
+      const d = document.createElement("span"); d.className = cls; d.textContent = text; b.append(d)
+    }
+    b.onclick = () => { state.size = s.n; save(); renderMenu() }
+    return b
+  }))
+  const s = state.session, left = unseen().length, n = Math.min(state.size, left || total)
+  el("resume").hidden = !s
+  if (s) el("resume").textContent = "Resume " + (s.pos + 1) + " / " + s.ids.length
+  el("start").textContent = total === 0 ? "No puzzles" : left === 0 ? "Start again: " + plural(n) : "Start " + plural(n)
+  el("start").disabled = total === 0
+  el("start").classList.toggle("primary", !s)
+  el("review").disabled = reviewable().length === 0
+  const notes = []
+  if (lost > 0) notes.push(plural(lost) + " of the saved session " + (lost === 1 ? "is" : "are") + " no longer in the data. Resume with the rest, or start a new session.")
+  if (!storageOk) notes.push("Progress cannot be saved in this browser. It is kept only while this tab stays open.")
+  el("notice").hidden = notes.length === 0
+  el("notice").textContent = notes.join(" ")
+}
+
+function begin(ids, review) {
+  lost = 0
+  state.session = {ids, pos: 0, result: {}, first: {}, shown: {}, started: new Date().toISOString(), review}
+  showScreen("active")
+}
+el("start").onclick = () => {
+  const pool = unseen().length ? unseen() : idOf.slice()        // 全部終えたあとは、元の順で最初から
+  if (pool.length) begin(pool.slice(0, state.size), false)
+}
+el("review").onclick = () => { const pool = reviewable(); if (pool.length) begin(pool.slice(0, state.size), true) }
+el("resume").onclick = () => { lost = 0; showScreen("active") }
+
+// ================================================================ 終了の画面
+function finish() {
+  const s = state.session, count = v => s.ids.filter(id => s.result[id] === v).length
+  state.last = {total: s.ids.length, solved: count("solved"), revealed: count("revealed"), skipped: count("skipped"),
+                review: s.ids.filter(id => s.result[id] === "revealed" || s.result[id] === "skipped")}
+  state.session = null
+  showScreen("complete")
+}
+function renderComplete() {
+  const r = state.last
+  el("c-count").textContent = (r.solved + r.revealed + r.skipped) + " / " + r.total
+  el("c-solved").textContent = r.solved + " solved"
+  el("c-revealed").textContent = r.revealed + " revealed"
+  el("c-skipped").textContent = r.skipped + " skipped"
+  el("c-overall").textContent = "Overall: " + doneCount() + " / " + puzzles.length
+  el("review-last").hidden = r.review.length === 0
+  el("review-last").textContent = "Review " + plural(r.review.length)
+  el("to-menu").classList.toggle("primary", r.review.length === 0)
+}
+el("review-last").onclick = () => begin(state.last.review.slice(), true)
+el("to-menu").onclick = () => showScreen("menu")
+
+// ================================================================ 学習中
+// 盤。横長の画面では座標を升の外 (枠) に、縦長の画面では升の中に書く。
+// 座標の置き場所は盤を作るときにしか決められないので、画面の向きが変わったら盤を作り直す。
+const portrait = window.matchMedia("(max-aspect-ratio: 1/1)")
+let board = null
+function makeBoard() {
+  if (board) board.destroy()
+  board = new Chessboard(el("board"), {
+    position: EMPTY,
+    assetsUrl: "./lib/cm-chessboard/assets/",
+    style: {borderType: portrait.matches ? BORDER_TYPE.none : BORDER_TYPE.frame, pieces: {file: "pieces/ocean.svg"}},
+    extensions: [{class: Markers}, {class: PromotionDialog}]
+  })
+}
+
+// いまの問題の状態
+let index = 0          // 元のデータでの添字
+let game = null        // 問題の局面 (chess.js)
+let answers = null     // 答えを出したあと: 答えの全部 [{uci, san, fen: 指したあとの局面}]。自分で指した手があれば、それが先頭。出す前は null
+let shown = 0          // 盤に見せている局面。0 = 問題の局面、k (1 以上) = k 番目の答えを指したあとの局面
+let played = false     // 盤で正解を指して解いたとき true。指さずに答えを見たときは false
+let timer = null
+
+const session = () => state.session
+const currentId = () => session().ids[session().pos]
+function side() { return game.turn() === "w" ? COLOR.white : COLOR.black }
+
+// 判定を記録する。solved (盤で正解)、revealed (答えを表示)、skipped (未解答で次へ)。
+// 一度 solved / revealed になった問題の判定は変えない。skipped は、あとで解くか答えを見れば上書きする。
+function record(verdict) {
+  const s = session(), id = currentId(), old = s.result[id]
+  if (old === "solved" || old === "revealed") return
+  s.result[id] = verdict
+  state.verdict[id] = verdict
+}
+
+// セッションの pos 番目の問題を出す。盤は、手番の側を下にする。前に解いた・答えを見た問題は、そのときの表示に戻す。
+function load(pos) {
+  stop(); token++
+  board.disableMoveInput()
+  const s = session()
+  s.pos = pos
+  const id = currentId(), result = s.result[id]
+  index = indexOf.get(id)
+  game = new Chess(puzzles[index].fen)
+  if (result === "solved" || result === "revealed") {
+    played = result === "solved"
+    answers = makeAnswers(s.first[id] || null)
+    shown = Math.min(s.shown[id] === undefined ? 1 : s.shown[id], answers.length)
+    showMoves()
+  } else {
+    played = false; answers = null; shown = 0
+    moves.replaceChildren()
+  }
+  draw(side(), shown === 0 ? game.fen() : answers[shown - 1].fen, answers === null)
+  refresh(); save()
+}
+
+// 盤への命令 (向きを変える、局面を変える) は、必ず 1 つずつ順に出す。
+// 盤の部品は、前の命令の動きが終わる前に次の命令を受けると、向きの変更を捨てたり、動きが止まったままになったりする
+// (問題を続けて速く切り替えたときに、盤の向きが手番と合わなくなった。2026-12-03 に確認)。
+// 前の命令が終わってから次を始め、その間に問題や画面が変わって古くなった命令は出さない。
+// 万一 3 秒たっても終わらない命令があれば、待つのをやめて次へ進む。
+let drawing = Promise.resolve()
+function command(run) {
+  const mine = token
+  drawing = drawing.then(() => {
+    if (mine !== token) return
+    return Promise.race([run(), new Promise(resolve => setTimeout(resolve, 3000))])
+  }).catch(() => {})
+}
+function draw(orientation, fen, input) {
+  const mine = token
+  command(async () => {
+    await board.setOrientation(orientation, false)
+    await board.setPosition(fen, false)
+    if (mine === token && input) board.enableMoveInput(onInput, orientation)
+  })
+}
+function place(fen, animated) { command(() => board.setPosition(fen, animated)) }
+
+// 盤への入力。合法で、しかも詰みになる手だけを受け付ける。それ以外の手は、駒を元の升に戻す。
+function onInput(event) {
+  if (event.type === INPUT_EVENT_TYPE.moveInputStarted) return answers === null
+  if (event.type !== INPUT_EVENT_TYPE.validateMoveInput) return
+  const legal = game.moves({square: event.squareFrom, verbose: true}).filter(m => m.to === event.squareTo)
+  if (legal.length === 0) return false
+  if (legal.some(m => m.promotion)) {          // 成る手。成る駒を選んでもらってから判定する
+    const from = event.squareFrom, to = event.squareTo, mine = token
+    board.showPromotionDialog(to, side(), result => {
+      if (mine !== token) return                 // 選ぶ前に、問題や画面が変わった
+      const piece = result.type === PROMOTION_DIALOG_RESULT_TYPE.pieceSelected ? result.piece.charAt(1) : null
+      if (piece === null || !answer(from + to + piece)) place(game.fen(), true)
+    })
+    return true
+  }
+  return answer(event.squareFrom + event.squareTo)
+}
+
+// 答えの全部を作る。first (e2e4 の形) があれば、それを先頭にする。
+function makeAnswers(first) {
+  const list = puzzles[index].answers.slice()
+  if (first && list.includes(first)) { list.splice(list.indexOf(first), 1); list.unshift(first) }
+  return list.map(uci => {
+    const after = new Chess(game.fen())
+    const move = after.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined})
+    return {uci, san: move.san, fen: after.fen()}
+  })
+}
+
+// 盤で指した手 (e2e4 の形) が答えなら、解いたことにして true を返す。
+function answer(uci) {
+  if (!puzzles[index].answers.includes(uci)) return false
+  session().first[currentId()] = uci
+  record("solved")
+  answers = makeAnswers(uci)
+  shown = 1; played = true
+  session().shown[currentId()] = 1
+  board.disableMoveInput()
+  const fen = answers[0].fen
+  setTimeout(() => place(fen, false), 0)        // 盤の部品が駒を動かし終えてから、取った駒・成った駒を盤に反映する
+  showMoves(); refresh(); save()
+  return true
+}
+
+// 盤で指さずに、答えを見る (頭の中で解いたあとの答え合わせ)。答えの手を出し、盤の駒を動かす。
+function reveal() {
+  record("revealed")
+  answers = makeAnswers(null)
+  board.disableMoveInput()
+  showMoves()
+  show(1)
+}
+
+// 答えの手を、状態の表示に並べる。黒の手は「1... Rxf1#」、白の手は「1. Qh7#」の形。
+function showMoves() {
+  const prefix = game.turn() === "w" ? "1. " : "1... "
+  moves.replaceChildren(...answers.map(a => {
+    const d = document.createElement("div"); d.className = "answer"; d.textContent = prefix + a.san; return d
+  }))
+}
+
+// 問題の局面 (0) と、k 番目の答えを指したあとの局面 (k) を見せる。駒は動いて見える。
+function show(k) {
+  shown = k
+  session().shown[currentId()] = k
+  place(k === 0 ? game.fen() : answers[k - 1].fen, true)
+  refresh(); save()
+}
+
+// 答えを、問題の局面からもう一度動かして見せる。
+function replay() {
+  const k = shown === 0 ? 1 : shown, mine = token
+  shown = 0
+  place(game.fen(), false)
+  refresh()
+  timer = setTimeout(() => { timer = null; if (mine === token) show(k) }, REPLAY_MS)
+}
+
+function stop() { clearTimeout(timer); timer = null }
+
+// 次の問題へ。答えていない問題を離れるときは skipped と記録する。最後の問題なら、終了の画面へ。
+function next() {
+  const s = session()
+  if (answers === null) record("skipped")
+  if (s.pos === s.ids.length - 1) finish()
+  else load(s.pos + 1)
+}
+
+function refresh() {
+  const s = session(), last = s.pos === s.ids.length - 1
+  el("prev-puzzle").disabled = s.pos === 0
+  el("back").disabled = answers === null || shown === 0
+  el("forward").disabled = answers !== null && shown === answers.length
+  el("next-puzzle").classList.toggle("finish", last)
+  el("next-puzzle").setAttribute("aria-label", last ? "finish" : "next puzzle")
+  moves.querySelectorAll(".answer").forEach((a, i) => a.classList.toggle("current", shown === i + 1))
+  // 次に押すことになる印を、アクセント色で塗る (答えを出す前は 答えを見る、出したあとは 次の問題・Finish)
+  el("play").classList.toggle("primary", answers === null)
+  el("next-puzzle").classList.toggle("primary", answers !== null)
+  // 進み具合: 数字はいまの問題の番号、帯は処理の済んだ問題の数
+  const processed = s.ids.filter(id => s.result[id]).length
+  const number = (s.pos + 1) + " / " + s.ids.length
+  el("session-count").textContent = (portrait.matches ? "" : (s.review ? "Review  " : "Session  ")) + number
+  el("progress-fill").style.width = (processed / s.ids.length * 100) + "%"
+  // 手番・主題・状態の表示
+  const mover = game.turn() === "w" ? "White" : "Black"
+  el("dot").className = played ? "none" : mover.toLowerCase()
+  el("side-text").textContent = played ? "Puzzle completed" : mover + " to move"
+  el("main").textContent = played ? "Well done!" : "Mate in 1"
+  el("message").textContent = answers === null ? "Make your move" : played ? "Correct!" : "Answer"
+}
+
+// 画面の向きが変わったとき: 盤を作り直し、いまの問題の表示を戻す
+portrait.addEventListener("change", () => { if (state.screen === "active") { makeBoard(); load(session().pos) } })
+
+el("prev-puzzle").onclick = () => load(session().pos - 1)
+el("next-puzzle").onclick = next
+el("back").onclick = () => { stop(); show(shown - 1) }
+el("forward").onclick = () => { stop(); if (answers === null) reveal(); else show(shown + 1) }
+el("play").onclick = () => { stop(); if (answers === null) reveal(); else replay() }
+el("exit").onclick = el("exit-top").onclick = () => showScreen("menu")
+
+// ================================================================ 始める
+restore()
+// 保存してあったセッションの問題がいまのデータから無くなっていたら、メニューで知らせて、残りで再開するか新しく始めるかを選んでもらう
+showScreen(lost > 0 ? "menu" : state.screen === "active" && state.session ? "active" : state.screen === "complete" && state.last ? "complete" : "menu")
+</script>
+</body>
+</html>
