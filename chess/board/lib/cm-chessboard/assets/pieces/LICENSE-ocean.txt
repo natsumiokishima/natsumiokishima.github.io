@@ -1,0 +1,12 @@
+ocean.svg
+
+Chess pieces by Colin M.L. Burnett (Wikimedia Commons user Cburnett),
+https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
+taken from the sprite "standard.svg" of cm-chessboard 8.15.8,
+https://github.com/shaack/cm-chessboard
+
+Changes: the two colors of the pieces were replaced
+(#FFFFFF -> #f9f4ec, #000000 -> #414245).
+
+License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0),
+https://creativecommons.org/licenses/by-sa/3.0/
