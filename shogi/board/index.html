@@ -21,6 +21,26 @@ body { display: flex; flex-direction: column; justify-content: center; align-ite
 #bar #b-play svg { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 1; opacity: 1; }
 #bar #b-sec { gap: 0.08em; font: bold calc(var(--cell) * 0.5)/1 sans-serif; color: #000000; white-space: nowrap; }
 #bar #b-sec svg { width: 1.1em; height: 1.1em; flex: 0 0 auto; stroke-width: 2.4; }
+/* 棋譜を貼り付ける札。盤 (9.43 升 × 10.29 升。升 = 升目の横幅 --cell) にぴったり重ねる。位置と大きさは layout() が決める。
+   内側 (盤の升目の外側の余白 0.21 升を除いた 9 升 × 9.86 升) は、上から: 見出し 0.8 升 / 貼り付ける欄 (残り) / 読めなかった内容 (あるときだけ) /
+   間隔 0.25 升 / 下の行 1 升 (左に「駒台」と 0・1・2 のボタン 1 升 × 1 升、右の端に OK のボタン 2 升 × 1 升)。字は 0.52 升。 */
+#paste { --cell: 48px; position: absolute; box-sizing: border-box; display: flex; flex-direction: column; padding: calc(var(--cell) * 0.2143);
+  background: #FFFFFF; border: 2px solid #000000; color: #000000; font: bold calc(var(--cell) * 0.52)/1.2 sans-serif; }
+#paste[hidden] { display: none; }
+#paste-midashi { flex: 0 0 calc(var(--cell) * 0.8); display: flex; align-items: center; white-space: nowrap; }
+#kifu { flex: 1 1 0; min-height: 0; width: 100%; box-sizing: border-box; margin: 0; padding: calc(var(--cell) * 0.15); border: 2px solid #000000; border-radius: 0;
+  background: #FFFFFF; color: #000000; resize: none; white-space: pre; overflow: auto;
+  font: normal calc(var(--cell) * 0.52)/1.3 "BIZ UDGothic", "MS Gothic", "Osaka-Mono", "Noto Sans Mono CJK JP", monospace; }
+#kifu:focus { outline: 2px solid #000000; outline-offset: 0; }
+#paste-notice { flex: 0 0 auto; padding-top: calc(var(--cell) * 0.15); overflow-wrap: anywhere; }
+#paste-notice:empty { display: none; }
+#paste-gyo { flex: 0 0 calc(var(--cell) * 1); margin-top: calc(var(--cell) * 0.25); display: flex; align-items: stretch; }
+#paste-dai { align-self: center; margin-right: calc(var(--cell) * 0.2); white-space: nowrap; }
+#paste-gyo button { flex: 0 0 calc(var(--cell) * 1); margin: 0 0 0 -2px; padding: 0; border: 2px solid #000000; border-radius: 0; background: #FFFFFF; color: #000000;
+  font: inherit; cursor: pointer; touch-action: manipulation; }
+#paste-gyo button.mode[data-mode="0"] { margin-left: 0; }
+#paste-gyo button.mode[aria-pressed="true"] { background: #000000; color: #FFFFFF; }
+#paste-gyo #ok { flex: 0 0 calc(var(--cell) * 2); margin-left: auto; }
 </style>
 </head>
 <body>
@@ -76,6 +96,12 @@ body { display: flex; flex-direction: column; justify-content: center; align-ite
 <button id="b-last" aria-label="最後の局面へ"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7"/></svg></button>
 <button id="b-sec" aria-label="自動再生の 1 手あたりの秒数 (押すたびに切り替わる)"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="7.5"/><path d="M12 14V10M10 3h4M12 3v3.5"/></svg><span id="sec-num"></span></button>
 </div>
+<form id="paste" hidden>
+<label id="paste-midashi" for="kifu">KIF / KIFU / CSA / USI</label>
+<textarea id="kifu" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+<div id="paste-notice" role="alert"></div>
+<div id="paste-gyo"><span id="paste-dai">駒台</span><button type="button" class="mode" data-mode="0" aria-label="駒台なし" aria-pressed="true">0</button><button type="button" class="mode" data-mode="1" aria-label="駒台 1 つ (先手の側だけ)" aria-pressed="false">1</button><button type="button" class="mode" data-mode="2" aria-label="駒台 2 つ" aria-pressed="false">2</button><button id="ok" type="submit">OK</button></div>
+</form>
 <script>
 "use strict";
 // 単位は厘。盤の上の面の中心 (５五の升の中心) が原点。計算は x 右・y 上で行い、SVG に書くときに y を逆にする。
@@ -571,6 +597,10 @@ function layout(tsume, banno) {
   bar.style.setProperty("--cell", cell + "px");
   bar.style.setProperty("--barh", (tate ? Math.min(Math.max(cell, free), cell * UI_TALL) : cell) + "px");
   bar.style.marginLeft = left + (-C.BOARD_W / 2 + C.MARGIN - f[0]) * scale + "px";
+  const paste = document.getElementById("paste"), at = svg.getBoundingClientRect();     // 貼り付けの札は、盤にぴったり重ねる
+  paste.style.setProperty("--cell", cell + "px");
+  paste.style.left = at.left + (-C.BOARD_W / 2 - f[0]) * scale + "px"; paste.style.top = at.top + (-C.BOARD_H / 2 - f[1]) * scale + "px";
+  paste.style.width = C.BOARD_W * scale + "px"; paste.style.height = C.BOARD_H * scale + "px";
   return tate;
 }
 
@@ -592,23 +622,278 @@ function draw(pos, tsume, banno) {
   }
 }
 
-// URL の ?名前=値 を読む (値の + は + のまま。URLSearchParams は + を空白にするので使わない)。
-function query() {
-  const out = {};
-  for (const part of location.search.replace(/^\?/, "").split("&")) {
-    if (!part) continue;
-    const i = part.indexOf("="), name = i < 0 ? part : part.slice(0, i), value = i < 0 ? "" : part.slice(i + 1);
-    try { out[decodeURIComponent(name)] = decodeURIComponent(value); } catch (e) { out[name] = value; }
+// ---------------------------------------------------------------- 貼り付けた棋譜を読む (KIF・KIFU・CSA・USI → 開始局面の SFEN と USI の指し手)
+// 読み方の決まりは、プロジェクト文書 claude/shogi_board_paste_spec.md。
+// どの読み手も { sfen: 開始局面の SFEN, moves: [USI の指し手 …] } を返す。本譜だけを読む (変化、コメント、消費時間は読まない)。
+// 読めないときは、その内容を書いた Error を投げる。
+
+const HIRATE_REST = "/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL";
+// KIF の「手合割」。仕様 (柿木将棋 kif_format.html) にある値の全部。値は、上手 (後手) の 1 段目と 2 段目。
+const TEAIWARI = {
+  "香落ち": "lnsgkgsn1/1r5b1", "右香落ち": "1nsgkgsnl/1r5b1", "角落ち": "lnsgkgsnl/1r7", "飛車落ち": "lnsgkgsnl/7b1", "飛香落ち": "lnsgkgsn1/7b1",
+  "二枚落ち": "lnsgkgsnl/9", "三枚落ち": "1nsgkgsnl/9", "四枚落ち": "1nsgkgsn1/9", "五枚落ち": "2sgkgsn1/9", "左五枚落ち": "1nsgkgs2/9",
+  "六枚落ち": "2sgkgs2/9", "左七枚落ち": "2sgkg3/9", "右七枚落ち": "3gkgs2/9", "八枚落ち": "3gkg3/9", "十枚落ち": "4k4/9"
+};
+// KIF の駒の字 → [駒の種類, 成駒か]
+const KIF_KOMA = { "玉": ["king", false], "王": ["king", false], "飛": ["hisha", false], "龍": ["hisha", true], "竜": ["hisha", true],
+  "角": ["kaku", false], "馬": ["kaku", true], "金": ["kin", false], "銀": ["gin", false], "成銀": ["gin", true], "全": ["gin", true],
+  "桂": ["kei", false], "成桂": ["kei", true], "圭": ["kei", true], "香": ["kyo", false], "成香": ["kyo", true], "杏": ["kyo", true],
+  "歩": ["fu", false], "と": ["fu", true] };
+// CSA の駒の記号 → [駒の種類, 成駒か]
+const CSA_KOMA = { "FU": ["fu", false], "KY": ["kyo", false], "KE": ["kei", false], "GI": ["gin", false], "KI": ["kin", false], "KA": ["kaku", false],
+  "HI": ["hisha", false], "OU": ["king", false], "TO": ["fu", true], "NY": ["kyo", true], "NK": ["kei", true], "NG": ["gin", true],
+  "UM": ["kaku", true], "RY": ["hisha", true] };
+const TYPE_SFEN = { "fu": "P", "kyo": "L", "kei": "N", "gin": "S", "kin": "G", "kaku": "B", "hisha": "R", "king": "K" };
+const KOMA_ALL = { "fu": 18, "kyo": 4, "kei": 4, "gin": 4, "kin": 4, "kaku": 2, "hisha": 2 };      // 玉を除く駒の全部の枚数 (CSA の AL 用)
+const USI_MOVE = /^([1-9][a-i][1-9][a-i]\+?|[PLNSGBR]\*[1-9][a-i])$/;
+const usiSq = (file, rank) => file + String.fromCharCode(96 + rank);
+
+// 局面 → SFEN (手数は 1)
+function toSfen(pos) {
+  const rows = [];
+  for (let rank = 1; rank <= 9; rank++) {
+    let row = "", gap = 0;
+    for (let file = 9; file >= 1; file--) {
+      const p = pos.board.get(file + "," + rank);
+      if (!p) { gap++; continue; }
+      if (gap) { row += gap; gap = 0; }
+      const c = TYPE_SFEN[p.type];
+      row += (p.promoted ? "+" : "") + (p.side === "b" ? c : c.toLowerCase());
+    }
+    rows.push(row + (gap || ""));
   }
-  return out;
+  let hand = "";
+  for (const side of ["b", "w"]) for (const t of HAND_ORDER) {
+    const n = pos.hands[side][t] || 0;
+    if (n > 0) hand += (n > 1 ? n : "") + (side === "b" ? TYPE_SFEN[t] : TYPE_SFEN[t].toLowerCase());
+  }
+  return rows.join("/") + " " + pos.turn + " " + (hand || "-") + " 1";
+}
+
+// 開始局面から指し手を順に指して確かめる。moves は [{ usi, text (元の書き方), check (指す前に確かめる関数。無くてもよい) } …]。
+function playAll(sfen, moves) {
+  const pos = parseSfen(sfen), out = [];
+  moves.forEach((m, i) => {
+    try { if (m.check) m.check(pos); applyMove(pos, m.usi); }
+    catch (e) { throw new Error((i + 1) + " 手目 " + m.text + " は指せません"); }
+    out.push(m.usi);
+  });
+  return { sfen, moves: out };
+}
+
+// 漢数字 (一〜十八) か算用数字 → 数
+function kanjiNumber(text) {
+  if (/^[0-9]+$/.test(text)) return Number(text);
+  let n = 0;
+  for (const ch of text) { const d = "一二三四五六七八九".indexOf(ch); if (ch === "十") n = (n || 1) * 10; else if (d >= 0) n += d + 1; else return NaN; }
+  return n;
+}
+
+// ---- KIF・KIFU
+const KIF_MOVE = /^\s*([0-9]+)\s+[▲△▼▽☗☖]?\s*(?:([１-９1-9])([一二三四五六七八九1-9１-９])|同[\s　]*)(成銀|成桂|成香|[王玉飛龍竜角馬金銀全桂圭香杏歩と])[\s　]*(不成|成)?[\s　]*(?:(打)|\(([1-9])([1-9])\))/;
+function readKif(text) {
+  let teaiwari = null, turn = null, started = false;
+  const diagram = [], hands = { b: {}, w: {} }, moves = [];
+  const digit = ch => { const i = "１２３４５６７８９".indexOf(ch); return i >= 0 ? i + 1 : ("一二三四五六七八九".indexOf(ch) >= 0 ? "一二三四五六七八九".indexOf(ch) + 1 : Number(ch)); };
+  let prev = null;
+  for (const raw of text.split("\n")) {
+    const row = raw.replace(/\s+$/, "");
+    if (row.trim() === "" || /^[#*＊&]/.test(row)) continue;                    // 空行、読み飛ばす行 (#)、コメント (*)、しおり (&)
+    if (/^\s*変化[：:]/.test(row)) break;                                       // 変化は読まない (本譜だけ)
+    const mo = KIF_MOVE.exec(row);
+    if (mo) {
+      started = true;
+      const [type, promoted] = KIF_KOMA[mo[4]];
+      const to = mo[2] ? usiSq(digit(mo[2]), digit(mo[3])) : prev;
+      const shown = row.trim().replace(/^[0-9]+\s+/, "").replace(/\s*\(\s*[0-9]+:[0-9]+.*$/, "").trim();
+      if (!to) throw new Error((moves.length + 1) + " 手目 " + shown + " は指せません");
+      prev = to;
+      if (mo[6]) moves.push({ usi: TYPE_SFEN[type] + "*" + to, text: shown });
+      else {
+        const from = mo[7] + "," + mo[8];
+        moves.push({ usi: usiSq(mo[7], Number(mo[8])) + to + (mo[5] === "成" ? "+" : ""), text: shown,
+                     check: pos => { const p = pos.board.get(from); if (!p || p.type !== type || p.promoted !== promoted) throw new Error(); } });
+      }
+      continue;
+    }
+    if (/^\s*[0-9]+\s+\S/.test(row)) break;                                     // 投了・中断・詰みなどの終局の語。ここで終わり
+    if (row.startsWith("|")) {                                                  // 局面図の 1 段 (KIF の仕様には書式が無い。棋譜ソフトの慣習)
+      const cells = [];
+      let i = 1;
+      while (cells.length < 9 && i < row.length) {
+        while (row[i] === " " || row[i] === "　") i++;
+        let side = "b";
+        if (row[i] === "v" || row[i] === "V" || row[i] === "ｖ") { side = "w"; i++; } else if (row[i] === "^") i++;
+        const ch = row[i++];
+        if (ch === "・") cells.push(null);
+        else if (KIF_KOMA[ch]) cells.push({ side, type: KIF_KOMA[ch][0], promoted: KIF_KOMA[ch][1] });
+        else throw new Error("局面図が読めません: " + row);
+      }
+      if (cells.length !== 9) throw new Error("局面図が読めません: " + row);
+      diagram.push(cells);
+      continue;
+    }
+    let m;
+    if ((m = /^([先下後上])手の持駒[：:](.*)$/.exec(row))) {
+      const side = "先下".includes(m[1]) ? "b" : "w", value = m[2].replace(/[\s　]/g, "");
+      hands[side] = {};
+      if (value !== "" && value !== "なし")
+        for (const part of value.matchAll(/([飛角金銀桂香歩])([一二三四五六七八九十0-9]*)/g)) {
+          const n = part[2] === "" ? 1 : kanjiNumber(part[2]);
+          if (!Number.isInteger(n) || n < 1) throw new Error("持駒が読めません: " + row);
+          hands[side][KIF_KOMA[part[1]][0]] = (hands[side][KIF_KOMA[part[1]][0]] || 0) + n;
+        }
+      continue;
+    }
+    if ((m = /^手合割[：:](.*)$/.exec(row))) { teaiwari = m[1].trim(); continue; }
+    if (/^[後上]手番/.test(row)) { turn = "w"; continue; }
+    if (/^[先下]手番/.test(row)) { turn = "b"; continue; }
+    if (started && /^[^\s：:]+[：:]/.test(row)) break;                           // 指し手のあとの見出しは、次の棋譜の始まり。最初の棋譜だけを読む
+  }
+  let sfen;
+  if (diagram.length) {
+    if (diagram.length !== 9) throw new Error("局面図の段が 9 つありません");
+    const board = new Map();
+    diagram.forEach((cells, r) => cells.forEach((p, c) => { if (p) board.set((9 - c) + "," + (r + 1), p); }));
+    sfen = toSfen({ board, hands, turn: turn || "b" });
+  } else if (teaiwari === "その他") sfen = "9/9/9/9/9/9/9/9/9 " + (turn || "b") + " - 1";
+  else if (TEAIWARI[teaiwari]) sfen = TEAIWARI[teaiwari] + HIRATE_REST + " " + (turn || "w") + " - 1";        // 駒落ちは上手 (後手) から
+  else sfen = STARTPOS.replace(" b ", " " + (turn || "b") + " ");               // 平手、手合割なし、仕様に無い手合割
+  if (!diagram.length && teaiwari === null && !moves.length) throw new Error("棋譜が読めません");
+  return playAll(sfen, moves);
+}
+
+// ---- CSA
+function readCsa(text) {
+  const board = new Map(), hands = { b: {}, w: {} }, moves = [];
+  let hasPosition = false, turn = null, seen = false;
+  const put = (file, rank, side, code, st) => {
+    if (!CSA_KOMA[code]) throw new Error("駒の記号が読めません: " + st);
+    board.set(file + "," + rank, { side, type: CSA_KOMA[code][0], promoted: CSA_KOMA[code][1] });
+  };
+  outer:
+  for (const raw of text.split("\n")) {
+    const row = raw.replace(/\s+$/, "");
+    for (let st of (/^['N$]/.test(row) ? [row] : row.split(","))) {             // 「,」で 1 行にまとめた文を分ける (コメント・対局者名・棋譜情報の行は分けない)
+      st = st.replace(/\s+$/, "");
+      if (st === "" || /^['N$VT]/.test(st)) continue;
+      if (st === "/") { if (seen) break outer; continue; }                      // 棋譜の区切り。最初の棋譜だけを読む
+      seen = true;
+      if (st.startsWith("%")) break outer;                                      // %TORYO などの特殊な指し手。ここで終わり
+      if (st === "+" || st === "-") { turn = st === "+" ? "b" : "w"; continue; }
+      if (st.startsWith("PI")) {                                                // 平手初期配置。続けて落とす駒 (位置 2 桁 + 駒 2 字)
+        hasPosition = true;
+        for (const [sq, p] of parseSfen(STARTPOS).board) board.set(sq, p);
+        for (let i = 2; i + 4 <= st.length; i += 4) board.delete(st[i] + "," + st[i + 1]);
+        continue;
+      }
+      let m;
+      if ((m = /^P([1-9])(.*)$/.exec(st))) {                                    // 1 段の 9 升。1 升は 3 字 (+FU、-OU、空きは " * ")
+        hasPosition = true;
+        let i = 0;
+        for (let file = 9; file >= 1; file--) {
+          const cell = m[2].slice(i, i + 3);
+          i += 3;
+          if (m[2][i] === "*") i -= 1;                                          // 空きの升が続く所の空白が 1 つに詰まった写しも読む
+          if (cell[0] === "+" || cell[0] === "-") put(file, Number(m[1]), cell[0] === "+" ? "b" : "w", cell.slice(1, 3), st);
+        }
+        continue;
+      }
+      if ((m = /^P([+-])(.*)$/.exec(st))) {                                     // 駒別の指定 (位置 2 桁 + 駒 2 字)。位置 00 は持駒。00AL は残りの駒の全部
+        hasPosition = true;
+        const side = m[1] === "+" ? "b" : "w";
+        for (let i = 0; i + 4 <= m[2].length; i += 4) {
+          const sq = m[2].slice(i, i + 2), code = m[2].slice(i + 2, i + 4);
+          if (sq === "00" && code === "AL") {
+            const left = Object.assign({}, KOMA_ALL);
+            for (const p of board.values()) if (p.type !== "king") left[p.type] -= 1;
+            for (const s of ["b", "w"]) for (const t in hands[s]) left[t] -= hands[s][t];
+            for (const t in left) if (left[t] > 0) hands[side][t] = (hands[side][t] || 0) + left[t];
+          } else if (sq === "00") {
+            if (!CSA_KOMA[code] || CSA_KOMA[code][1] || code === "OU") throw new Error("持駒が読めません: " + st);
+            hands[side][CSA_KOMA[code][0]] = (hands[side][CSA_KOMA[code][0]] || 0) + 1;
+          } else if (/^[1-9][1-9]$/.test(sq)) put(sq[0], Number(sq[1]), side, code, st);
+          else throw new Error("位置が読めません: " + st);
+        }
+        continue;
+      }
+      if ((m = /^([+-])([0-9]{2})([1-9])([1-9])([A-Z]{2})$/.exec(st))) {         // 指し手: 先後、移動前、移動後、移動後の駒
+        const side = m[1] === "+" ? "b" : "w", to = usiSq(m[3], Number(m[4])), name = CSA_KOMA[m[5]];
+        if (!name) throw new Error((moves.length + 1) + " 手目 " + st + " は指せません");
+        if (m[2] === "00") moves.push({ usi: TYPE_SFEN[name[0]] + "*" + to, text: st, check: pos => { if (pos.turn !== side || name[1]) throw new Error(); } });
+        else {
+          const from = m[2][0] + "," + m[2][1], item = { text: st };
+          item.check = pos => {
+            const p = pos.board.get(from);
+            if (pos.turn !== side || !p || p.type !== name[0] || (p.promoted && !name[1])) throw new Error();
+            item.usi = usiSq(m[2][0], Number(m[2][1])) + to + (!p.promoted && name[1] ? "+" : "");       // 成りは、移動後の駒が成駒で、動かす駒が生駒のとき
+          };
+          moves.push(item);
+        }
+        continue;
+      }
+      throw new Error("CSA の行が読めません: " + st);
+    }
+  }
+  if (!seen) throw new Error("棋譜が読めません");
+  if (!hasPosition) return playAll(STARTPOS.replace(" b ", " " + (turn || "b") + " "), moves);     // 開始局面の指定が無いときは平手
+  return playAll(toSfen({ board, hands, turn: turn || "b" }), moves);
+}
+
+// ---- USI (position コマンド)。先頭の position は省ける。SFEN だけ、指し手だけの並び (7g7f 3c3d …)、URL に書く形 (_ ~ . X) も読む。
+function readUsi(text) {
+  let t = text.replace(/_/g, " ").replace(/~/g, "/").trim().replace(/\s+/g, " ");
+  const loose = w => USI_MOVE.test(w.replace(/\.$/, "+").replace(/^([PLNSGBR])X/, "$1*"));
+  if (t.split(" ").every(loose)) t = "startpos moves " + t;
+  else if (/^moves( |$)/.test(t)) t = "startpos " + t;
+  const p = parsePosition(t);
+  return playAll(p.sfen, p.moves.map(usi => ({ usi, text: usi })));
+}
+
+// 貼り付けた棋譜の形式を見分けて読む。
+function readPasted(text) {
+  const t = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n").trim();
+  const flat = t.replace(/_/g, " ").replace(/~/g, "/").replace(/\s+/g, " "), words = flat.split(" ");
+  const loose = w => USI_MOVE.test(w.replace(/\.$/, "+").replace(/^([PLNSGBR])X/, "$1*"));
+  if (/^(position|startpos|sfen|moves)$/.test(words[0]) || /^[+.a-zA-Z1-9]+(\/[+.a-zA-Z1-9]+){8}$/.test(words[0]) || words.every(loose)) return readUsi(t);
+  let csa = 0, kif = 0;
+  for (const row of t.split("\n")) {
+    if (/^([+-][0-9]{4}[A-Z]{2}|PI|P[1-9+-]|V[0-9]|N[+-]|\$[A-Z_+-]+:|%[A-Z_+-]+|'|[+-]$|T[0-9])/.test(row)) csa++;
+    else if (/^\s*[0-9]+\s+\S/.test(row) || /^[^\s：:]+[：:]/.test(row) || /^[|#*&]/.test(row)) kif++;
+  }
+  return csa > kif ? readCsa(t) : readKif(t);
+}
+
+// 読んだ棋譜を URL に書く形 (USI の position コマンド。半角スペースは _、/ は ~、+ は .、* は X)。
+function urlText(g) {
+  const head = g.sfen.split(/\s+/).slice(0, 3).join(" ") === STARTPOS.split(" ").slice(0, 3).join(" ") ? "position startpos" : "position sfen " + g.sfen;
+  return (head + (g.moves.length ? " moves " + g.moves.join(" ") : "")).replace(/ /g, "_").replace(/\//g, "~").replace(/\+/g, ".").replace(/\*/g, "X");
+}
+
+// URL の 名前=値 を読む (値の + は + のまま。URLSearchParams は + を空白にするので使わない)。
+//   #mode=…&usi=…&num=…   # の後ろ。サーバーに送られないので、長い棋譜でも URL の長さの制限を受けない。貼り付けた棋譜の URL は、この形で作る。
+//   ?mode=…&sfen=…&num=…  ? の後ろ (前からの書き方)。# の後ろに sfen も usi も無いときに使う。
+function query() {
+  const read = text => {
+    const out = {};
+    for (const part of text.split("&")) {
+      if (!part) continue;
+      const i = part.indexOf("="), name = i < 0 ? part : part.slice(0, i), value = i < 0 ? "" : part.slice(i + 1);
+      try { out[decodeURIComponent(name)] = decodeURIComponent(value); } catch (e) { out[name] = value; }
+    }
+    return out;
+  };
+  const hash = read(location.hash.replace(/^#/, ""));
+  return hash.sfen !== undefined || hash.usi !== undefined ? hash : read(location.search.replace(/^\?/, ""));
 }
 
 const SECONDS = [0.5, 1, 1.5, 2, 3, 5, 10];   // 自動再生の 1 手あたりの秒数の選択肢
 function main() {
   const q = query();
   // mode: 駒台の数 (0, 1, 2)。tsume は後手の持ち駒を描かないこと、banno は駒台なしのこと。
-  const tsume = q.mode === "1";
+  let tsume = q.mode === "1";
   let banno = q.mode === undefined || q.mode === "" || q.mode === "0";
+  const given = q.sfen !== undefined || q.usi !== undefined;       // URL に局面・棋譜があるか
   let start = null, moves = [], n = 0;
   try {
     if (q.mode !== undefined && !["", "0", "1", "2"].includes(q.mode)) throw new Error("mode が 0, 1, 2 のどれでもない");
@@ -675,6 +960,31 @@ function main() {
   speed(0);
   if (!moves.length)                                               // 棋譜が無いときは、出したまま無効にする
     for (const b of document.querySelectorAll("#bar button")) b.disabled = true;
+
+  // 棋譜の貼り付け。URL に局面も棋譜も無いときに、盤の上に札を出す。
+  //   棋譜 (KIF・KIFU・CSA・USI) を貼り、駒台の数 (0・1・2 = mode) を選んで OK を押すと、アドレスバーをその棋譜の URL
+  //   (#mode=…&usi=position_…_moves_…&num=0。指し手が無いときは usi の代わりに sfen) に書き換え、その URL で読み込み直す (開始局面から見せる)。
+  //   読めないときは、札の中にその内容を書き、札は閉じない。何も貼らずに OK を押すと、札を閉じる (駒のない盤)。
+  //   駒台の数を選ぶと、後ろの盤も、その数の駒台の配置に変わる。
+  let mode = ["0", "1", "2"].includes(q.mode) ? q.mode : "0";
+  const modes = [...document.querySelectorAll("#paste button.mode")];
+  const setMode = m => {
+    mode = m; tsume = m === "1"; banno = m === "0";
+    for (const b of modes) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
+    show();
+  };
+  for (const b of modes) b.onclick = () => setMode(b.dataset.mode);
+  el("paste").onsubmit = event => {
+    event.preventDefault();
+    const text = el("kifu").value;
+    if (text.trim() === "") { el("paste-notice").textContent = ""; el("paste").hidden = true; return; }
+    let g;
+    try { g = readPasted(text); } catch (e) { el("paste-notice").textContent = e.message; el("kifu").focus(); return; }
+    location.hash = "mode=" + mode + "&" + (g.moves.length ? "usi" : "sfen") + "=" + urlText(g) + "&num=0";
+  };
+  // # が書き換わったとき (貼り付けの OK、戻る・進む、アドレスバーでの書き換え) は、その URL で読み込み直す。
+  window.addEventListener("hashchange", () => location.reload());
+  if (!given) { el("paste").hidden = false; setMode(mode); el("kifu").focus(); }
 }
 if (typeof document !== "undefined") main();
 </script>
