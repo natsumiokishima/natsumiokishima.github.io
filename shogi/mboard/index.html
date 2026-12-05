@@ -67,6 +67,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 #m-in, #m-go, #m-muda, #m-kifu { font-size: calc(var(--cell) * 0.5); }   /* 4 個並べるので、5 字の「無駄合除去」の左右に余白が残る大きさ */
 #m-go:disabled, #m-muda:disabled, #m-kifu:disabled { cursor: default; background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); box-shadow: none; }   /* 無効のあいだは淡い色 */
 #logo { object-fit: contain; }
+#bar button:focus, .mt:focus { outline: none; }                    /* 押したあとのボタンに枠の輪を残さない (見た目は 淡・白・朱 の 3 つだけ) */
 .mt[hidden] { display: none !important; }
 .mt { color: var(--ink); font-size: calc(var(--cell) * 0.5); line-height: 1.2; }
 .mh { display: flex; align-items: center; font-size: calc(var(--cell) * 0.62); white-space: nowrap; }
@@ -1364,7 +1365,7 @@ function main() {
   const MULTIPV = MB_LAYOUT.cand[4];                               // 一度に調べる変化の数 = 変化の枠の行数
   let root = start === null ? null : TS.parse(start);
   const posAt = prefix => prefix.reduce((p, t) => TS.apply(p, t), root);
-  let mudaMode = false, busy = 0, found = null, ticket = 0, clock = null;
+  let mudaMode = false, busy = 0, found = null, ticket = 0, clock = null, runner = null;   // runner = いま処理をしているボタン ("go" | "muda" | null)
   const altsCache = new Map(), keyOf = prefix => (mudaMode ? "M " : "N ") + prefix.join(" ");
   // 無駄合を除いた手順 (攻方の手番の局面から)
   async function mudaLineAttack(pos) {
@@ -1416,24 +1417,26 @@ function main() {
   const nameAt = (line, k) => { const pos = parseSfen(start); let prev = null; for (let i = 0; i < k - 1; i++) { prev = line[i].slice(2, 4); applyMove(pos, line[i]); } return usiToKi2(pos, line[k - 1], prev); };
   const state = t => { el("m-cand").textContent = ""; const li = document.createElement("li"); li.className = "st"; li.setAttribute("role", "status"); li.textContent = t; el("m-cand").appendChild(li); };
   const hasAigoma = line => MUDA.pvHasAigoma(root, line);
-  // ボタンの見た目は、どのボタンも同じ 3 つ: 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = いま働いている。
+  // ボタンの決まり (どのボタンも同じ): 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中。処理が終われば朱は消える。
+  //   処理の最中のボタンは字が「中断」になり、押すと処理を止める。そのあいだ、ほかの処理のボタン (詰み探索・無駄合除去・棋譜出力) は押せない。
   const buttons = () => {
     el("logo").hidden = start !== null;                            // 局面が無いあいだはロゴ。局面があるあいだは変化・手順の枠
     for (const id of ["m-cand-h", "m-cand", "m-line-h", "m-line"]) el(id).hidden = start === null;
-    el("m-go").disabled = start === null; el("m-go").textContent = busy ? "中断" : "詰み探索"; el("m-go").classList.toggle("on", !!busy);
-    el("m-muda").classList.toggle("on", mudaMode && !busy && found !== null && found.length > 0);
     const any = found !== null && found.some(a => hasAigoma(a.line));
-    el("m-muda").disabled = !!busy || mudaMode || !any;           // 手順に合駒が 1 つでもあれば有効。除外のあとは無効に戻る
-    el("m-kifu").disabled = !!busy || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除去のあと
+    el("m-go").textContent = runner === "go" ? "中断" : "詰み探索"; el("m-go").classList.toggle("on", runner === "go");
+    el("m-go").disabled = start === null || runner === "muda";
+    el("m-muda").textContent = runner === "muda" ? "中断" : "無駄合除去"; el("m-muda").classList.toggle("on", runner === "muda");
+    el("m-muda").disabled = runner === "go" || (runner !== "muda" && (mudaMode || !any));     // 手順に合駒が 1 つでもあれば押せる。除去が済んだあとは押せない
+    el("m-kifu").disabled = runner !== null || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除去のあと
     for (const b of document.querySelectorAll("#bar button")) b.disabled = !moves.length;
   };
-  const work = async fn => {                                       // エンジンを使う仕事。待つあいだ「探索中 N秒」を出す
+  const work = async (fn, who = null) => {                         // エンジンを使う仕事 (who = 始めたボタン。ボタンで始めた仕事でなければ null)。待つあいだ「探索中 N秒」を出す
     const mine = ++ticket, t0 = Date.now();
-    busy += 1; buttons(); state("探索中 0秒");
+    busy += 1; if (runner === null && who) runner = who; buttons(); state("探索中 0秒");
     if (clock === null) clock = setInterval(() => { if (busy) state("探索中 " + Math.floor((Date.now() - t0) / 1000) + "秒"); }, 1000);
     try { return [await fn(), mine === ticket]; }
     catch (e) { if (e.message !== "stop" && e.message !== "timeout") { state("エンジンを起動できません"); console.error(e); } return [null, false]; }
-    finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; } buttons(); }
+    finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; runner = null; } buttons(); }
   };
   const setLine = line => { moves.length = 0; moves.push(...line); el("m-line").textContent = "";
     moves.forEach((mv, i) => { const li = row("m-line", String(i + 1), nameAt(moves, i + 1), null); li.onclick = () => { stop(); go(i + 1); }; }); buttons(); };
@@ -1451,14 +1454,22 @@ function main() {
   };
   const search = async () => {
     stop(); found = null; setLine([]); n = 0; show();
-    const [alts] = await work(() => altsAt([]));
+    const [alts] = await work(() => altsAt([]), "go");
     if (alts === null) { if (!el("m-cand").textContent.startsWith("エンジン")) el("m-cand").textContent = ""; return; }
     found = alts; buttons();
     if (!alts.length) { state("不詰"); return; }
     setLine(alts[0].line); n = 0; show();
   };
-  el("m-go").onclick = () => { if (busy) { KH.stop(); return; } mudaMode = false; altsCache.clear(); search(); };
-  el("m-muda").onclick = () => { mudaMode = true; search(); };
+  el("m-go").onclick = async () => { if (runner === "go") { KH.stop(); return; } if (busy) await KH.stop(); mudaMode = false; altsCache.clear(); search(); };
+  // 無駄合除去: 終わるまで、いまの結果は残しておく。途中で止めたら、元の結果に戻す。
+  el("m-muda").onclick = async () => {
+    if (runner === "muda") { KH.stop(); return; }
+    if (busy) await KH.stop();
+    stop(); mudaMode = true;
+    const [alts] = await work(() => altsAt([]), "muda");
+    if (alts === null || !alts.length) { mudaMode = false; buttons(); refresh(); return; }
+    found = alts; setLine(alts[0].line); n = 0; show();
+  };
 
   // ---- KIFU 出力 (KIF 形式・UTF-8)。本手順は、いまの「手順」。調べ終えている変化は「変化：N手」で付ける。
   //      書き方は柿木将棋の「棋譜ファイル KIF 形式」と、プロジェクトの claude/lishogi_study_import_spec.md のとおり (局面図・変化は棋譜ソフトの慣習。「まで…」の行は書かない)。
@@ -1492,6 +1503,7 @@ function main() {
   //   読み込み直す (F5、Ctrl+F5)・開き直す・「戻る」で戻ると、空の盤から始まる。
   setPosition = async sfen => {
     stop(); ticket += 1; if (busy) await KH.stop();
+    runner = null;
     start = sfen; root = sfen === null ? null : TS.parse(sfen);
     banno = sfen !== null && HAND_ORDER.reduce((v, t) => v + (parseSfen(sfen).hands.b[t] || 0), 0) > KOMADAI_MAX;
     mudaMode = false; found = null; altsCache.clear(); n = 0; setLine([]); el("m-cand").textContent = "";
