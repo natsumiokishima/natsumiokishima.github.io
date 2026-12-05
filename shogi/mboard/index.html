@@ -1308,9 +1308,44 @@ function main() {
 
   // 棋譜を再生する部品
   const el = id => document.getElementById(id);
+  // ---- ボタン 9 個の見た目を決める、ただ 1 つの場所。ボタンの色・押せるか・字・再生の印は、ここの paint() だけが書き換える。
+  //   決まり (どのボタンも同じ): 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中。
+  //   処理の最中のボタンは 1 つだけ (job)。別のボタンの処理を始めると、前の処理は止める。
+  //   順序: 始めるときは、朱が画面に描かれてから処理を始める。終わるときは、処理の結果が画面に描かれてから朱を消す。
+  //   各ボタンは、begin (始める)・end (終わった)・run (始めて、済んだら終わる) で知らせるだけで、見た目には触らない。
+  const BTN = (() => {
+    const NAV = ["b-first", "b-prev", "b-play", "b-next", "b-last"];
+    const BUSY_LABEL = { "m-go": ["詰み探索", "中断"], "m-muda": ["無駄合除去", "中断"] };     // [ふだんの字, 処理の最中の字]
+    let job = null, seq = 0;                                       // job = 処理の最中のボタンの id (無ければ null)
+    let facts = () => ({ position: false, moves: 0, mates: 0, aigoma: false, removed: false });   // 画面の中身 (ページの側が教える)
+    const cancel = {};                                             // ボタンごとの「処理を止める」やり方
+    const enabled = (id, f) =>
+      id === job ? true :                                          // 処理の最中のボタンは、止めるために押せる
+      NAV.includes(id) ? f.moves > 0 :                             // 手順があれば動かせる
+      id === "m-in" ? true :
+      id === "m-go" ? f.position :
+      id === "m-muda" ? job !== "m-go" && f.aigoma && !f.removed : // 手順に合駒が 1 つでもあれば押せる。除去が済んだあとは押せない
+      id === "m-kifu" ? job !== "m-go" && job !== "m-muda" && f.mates > 0 && (!f.aigoma || f.removed) : false;   // 合駒の無い手順なら探索のあと、合駒があれば除去のあと
+    const paint = () => { const f = facts();
+      for (const id of [...NAV, "m-in", "m-go", "m-muda", "m-kifu"]) { const b = el(id);
+        b.disabled = !enabled(id, f); b.classList.toggle("on", id === job);
+        if (BUSY_LABEL[id]) b.textContent = BUSY_LABEL[id][id === job ? 1 : 0]; }
+      el("i-play").style.display = job === "b-play" ? "none" : ""; el("i-stop").style.display = job === "b-play" ? "" : "none"; };
+    // いまの画面が描かれるまで待つ (描画 2 回ぶん。画面が隠れていて描かれないときは 0.2 秒で先へ進む)
+    const painted = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } };
+      requestAnimationFrame(() => requestAnimationFrame(f)); setTimeout(f, 200); });
+    const begin = async id => { const before = job, mine = ++seq;
+      job = id; paint();
+      if (before !== null && before !== id && cancel[before]) await cancel[before]();
+      await painted(); return mine; };
+    const end = async (id, mine = seq) => { await painted(); if (job === id && seq === mine) { job = null; paint(); } };
+    const run = async (id, fn) => { const mine = await begin(id); try { if (job === id) await fn(); } finally { await end(id, mine); } };
+    return { paint, begin, end, run, job: () => job, setFacts: f => { facts = f; }, setCancel: (id, f) => { cancel[id] = f; } };
+  })();
   let timer = null, sec = 3;                                       // sec は SECONDS の番号
-  const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; }
-                       el("i-play").style.display = ""; el("i-stop").style.display = "none"; el("b-play").classList.remove("on"); };
+  const halt = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
+  const stop = () => { halt(); if (BTN.job() === "b-play") BTN.end("b-play"); };     // 自動再生を止める (最後の手が描かれてから朱が消える)
+  BTN.setCancel("b-play", halt);
   const go = k => { n = Math.min(Math.max(k, 0), moves.length); show(); };
   // 駒音。1 手進んだときに鳴らす (ファイルが無い、鳴らせない、のときは何もしない)。
   const sound = new Audio(SOUND_FILE);
@@ -1329,18 +1364,17 @@ function main() {
     } catch (e) { sound.muted = false; }
   };
   const tick = () => { step(); if (n >= moves.length) stop(); };
-  const play = () => { if (!moves.length) return;
+  const play = async () => { if (!moves.length) return;
                        unlock();
+                       await BTN.begin("b-play"); if (BTN.job() !== "b-play") return;
                        if (n >= moves.length) go(0);
-                       timer = setInterval(tick, 2000);
-                       el("i-play").style.display = "none"; el("i-stop").style.display = ""; el("b-play").classList.add("on"); };
-  el("b-first").onclick = () => { stop(); go(0); };
-  el("b-prev").onclick = () => { stop(); go(n - 1); };
-  el("b-next").onclick = () => { stop(); step(); };
-  el("b-last").onclick = () => { stop(); go(moves.length); };
-  el("b-play").onclick = () => { if (timer !== null) stop(); else play(); };
-  if (!moves.length)                                               // 棋譜が無いときは、出したまま無効にする
-    for (const b of document.querySelectorAll("#bar button")) b.disabled = true;
+                       timer = setInterval(tick, 2000); };
+  el("b-first").onclick = () => BTN.run("b-first", () => go(0));
+  el("b-prev").onclick = () => BTN.run("b-prev", () => go(n - 1));
+  el("b-next").onclick = () => BTN.run("b-next", () => step());
+  el("b-last").onclick = () => BTN.run("b-last", () => go(moves.length));
+  el("b-play").onclick = () => { if (BTN.job() === "b-play") stop(); else play(); };
+
 
   // 棋譜の貼り付け。URL に局面も棋譜も無いときに、盤の上に札を出す。
   //   棋譜 (KIF・KIFU・CSA・USI) を貼り、駒台の数 (0・1・2 = mode) を選んで OK を押すと、アドレスバーをその棋譜の URL
@@ -1351,11 +1385,11 @@ function main() {
   el("paste").onsubmit = event => {
     event.preventDefault();
     const text = el("kifu").value;
-    if (text.trim() === "") { el("paste-notice").textContent = ""; el("paste").hidden = true; el("m-in").classList.remove("on"); return; }
+    if (text.trim() === "") { el("paste-notice").textContent = ""; el("paste").hidden = true; BTN.end("m-in"); return; }
     let g;
     try { g = readPasted(text); } catch (e) { el("paste-notice").textContent = e.message; el("kifu").focus(); return; }
-    el("paste").hidden = true; el("m-in").classList.remove("on");
-    setPosition(g.sfen);                                           // 読み込み直さずに、その場で局面を入れ替える
+    el("paste").hidden = true;
+    setPosition(g.sfen).then(() => BTN.end("m-in"));                                           // 読み込み直さずに、その場で局面を入れ替える
   };
   // # が書き換わったとき (貼り付けの OK、戻る・進む、アドレスバーでの書き換え) は、その URL で読み込み直す。
   window.addEventListener("hashchange", () => location.reload());
@@ -1365,7 +1399,7 @@ function main() {
   const MULTIPV = MB_LAYOUT.cand[4];                               // 一度に調べる変化の数 = 変化の枠の行数
   let root = start === null ? null : TS.parse(start);
   const posAt = prefix => prefix.reduce((p, t) => TS.apply(p, t), root);
-  let mudaMode = false, busy = 0, found = null, ticket = 0, clock = null, runner = null;   // runner = いま処理をしているボタン ("go" | "muda" | null)
+  let mudaMode = false, busy = 0, found = null, ticket = 0, clock = null;
   const altsCache = new Map(), keyOf = prefix => (mudaMode ? "M " : "N ") + prefix.join(" ");
   // 無駄合を除いた手順 (攻方の手番の局面から)
   async function mudaLineAttack(pos) {
@@ -1417,26 +1451,23 @@ function main() {
   const nameAt = (line, k) => { const pos = parseSfen(start); let prev = null; for (let i = 0; i < k - 1; i++) { prev = line[i].slice(2, 4); applyMove(pos, line[i]); } return usiToKi2(pos, line[k - 1], prev); };
   const state = t => { el("m-cand").textContent = ""; const li = document.createElement("li"); li.className = "st"; li.setAttribute("role", "status"); li.textContent = t; el("m-cand").appendChild(li); };
   const hasAigoma = line => MUDA.pvHasAigoma(root, line);
-  // ボタンの決まり (どのボタンも同じ): 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中。処理が終われば朱は消える。
-  //   処理の最中のボタンは字が「中断」になり、押すと処理を止める。そのあいだ、ほかの処理のボタン (詰み探索・無駄合除去・棋譜出力) は押せない。
-  const buttons = () => {
+  // ボタンの見た目は BTN.paint() だけが決める。ここでは、決めるのに要る画面の中身を教える。
+  BTN.setFacts(() => { const any = found !== null && found.some(a => hasAigoma(a.line));
+    return { position: start !== null, moves: moves.length, mates: found === null ? 0 : found.length, aigoma: any, removed: mudaMode }; });
+  BTN.setCancel("m-go", () => KH.stop()); BTN.setCancel("m-muda", () => KH.stop());
+  BTN.setCancel("m-in", () => { el("paste").hidden = true; });
+  const buttons = () => {                                          // 画面の中身が変わったら呼ぶ
     el("logo").hidden = start !== null;                            // 局面が無いあいだはロゴ。局面があるあいだは変化・手順の枠
     for (const id of ["m-cand-h", "m-cand", "m-line-h", "m-line"]) el(id).hidden = start === null;
-    const any = found !== null && found.some(a => hasAigoma(a.line));
-    el("m-go").textContent = runner === "go" ? "中断" : "詰み探索"; el("m-go").classList.toggle("on", runner === "go");
-    el("m-go").disabled = start === null || runner === "muda";
-    el("m-muda").textContent = runner === "muda" ? "中断" : "無駄合除去"; el("m-muda").classList.toggle("on", runner === "muda");
-    el("m-muda").disabled = runner === "go" || (runner !== "muda" && (mudaMode || !any));     // 手順に合駒が 1 つでもあれば押せる。除去が済んだあとは押せない
-    el("m-kifu").disabled = runner !== null || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除去のあと
-    for (const b of document.querySelectorAll("#bar button")) b.disabled = !moves.length;
+    BTN.paint();
   };
-  const work = async (fn, who = null) => {                         // エンジンを使う仕事 (who = 始めたボタン。ボタンで始めた仕事でなければ null)。待つあいだ「探索中 N秒」を出す
+  const work = async fn => {                                       // エンジンを使う仕事。待つあいだ「探索中 N秒」を出す (ボタンの見た目には触らない)
     const mine = ++ticket, t0 = Date.now();
-    busy += 1; if (runner === null && who) runner = who; buttons(); state("探索中 0秒");
+    busy += 1; state("探索中 0秒");
     if (clock === null) clock = setInterval(() => { if (busy) state("探索中 " + Math.floor((Date.now() - t0) / 1000) + "秒"); }, 1000);
     try { return [await fn(), mine === ticket]; }
     catch (e) { if (e.message !== "stop" && e.message !== "timeout") { state("エンジンを起動できません"); console.error(e); } return [null, false]; }
-    finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; runner = null; } buttons(); }
+    finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; } }
   };
   const setLine = line => { moves.length = 0; moves.push(...line); el("m-line").textContent = "";
     moves.forEach((mv, i) => { const li = row("m-line", String(i + 1), nameAt(moves, i + 1), null); li.onclick = () => { stop(); go(i + 1); }; }); buttons(); };
@@ -1454,22 +1485,23 @@ function main() {
   };
   const search = async () => {
     stop(); found = null; setLine([]); n = 0; show();
-    const [alts] = await work(() => altsAt([]), "go");
+    const [alts] = await work(() => altsAt([]));
     if (alts === null) { if (!el("m-cand").textContent.startsWith("エンジン")) el("m-cand").textContent = ""; return; }
     found = alts; buttons();
     if (!alts.length) { state("不詰"); return; }
     setLine(alts[0].line); n = 0; show();
   };
-  el("m-go").onclick = async () => { if (runner === "go") { KH.stop(); return; } if (busy) await KH.stop(); mudaMode = false; altsCache.clear(); search(); };
+  el("m-go").onclick = () => { if (BTN.job() === "m-go") { KH.stop(); return; }
+    BTN.run("m-go", async () => { if (busy) await KH.stop(); mudaMode = false; altsCache.clear(); await search(); }); };
   // 無駄合除去: 終わるまで、いまの結果は残しておく。途中で止めたら、元の結果に戻す。
-  el("m-muda").onclick = async () => {
-    if (runner === "muda") { KH.stop(); return; }
-    if (busy) await KH.stop();
-    stop(); mudaMode = true;
-    const [alts] = await work(() => altsAt([]), "muda");
-    if (alts === null || !alts.length) { mudaMode = false; buttons(); refresh(); return; }
-    found = alts; setLine(alts[0].line); n = 0; show();
-  };
+  el("m-muda").onclick = () => { if (BTN.job() === "m-muda") { KH.stop(); return; }
+    BTN.run("m-muda", async () => {
+      if (busy) await KH.stop();
+      stop(); mudaMode = true;
+      const [alts] = await work(() => altsAt([]));
+      if (alts === null || !alts.length) { mudaMode = false; buttons(); refresh(); return; }
+      found = alts; setLine(alts[0].line); n = 0; show();
+    }); };
 
   // ---- KIFU 出力 (KIF 形式・UTF-8)。本手順は、いまの「手順」。調べ終えている変化は「変化：N手」で付ける。
   //      書き方は柿木将棋の「棋譜ファイル KIF 形式」と、プロジェクトの claude/lishogi_study_import_spec.md のとおり (局面図・変化は棋譜ソフトの慣習。「まで…」の行は書かない)。
@@ -1495,24 +1527,24 @@ function main() {
       for (const a of alts) if (a.move !== moves[k - 1]) L.push("", "変化：" + k + "手", ...kifMoves(posAt(moves.slice(0, k - 1)), a.line, k - 1)); }
     return L.join("\r\n") + "\r\n";
   };
-  el("m-kifu").onclick = () => { const d = new Date(), z = v => String(v).padStart(2, "0");
+  el("m-kifu").onclick = () => BTN.run("m-kifu", () => { const d = new Date(), z = v => String(v).padStart(2, "0");
     const name = "tsumeshogi_" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + ".kifu";
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([kifText()], { type: "text/plain;charset=utf-8" })); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
   // 局面を入れ替える (sfen が null なら空の盤)。局面はページの中だけに持つ。アドレスバーにも、ブラウザーにも保存しない。
   //   読み込み直す (F5、Ctrl+F5)・開き直す・「戻る」で戻ると、空の盤から始まる。
   setPosition = async sfen => {
     stop(); ticket += 1; if (busy) await KH.stop();
-    runner = null;
     start = sfen; root = sfen === null ? null : TS.parse(sfen);
     banno = sfen !== null && HAND_ORDER.reduce((v, t) => v + (parseSfen(sfen).hands.b[t] || 0), 0) > KOMADAI_MAX;
     mudaMode = false; found = null; altsCache.clear(); n = 0; setLine([]); el("m-cand").textContent = "";
     buttons(); show();
   };
-  // 「局面入力」: 貼付の札を出す。出ているあいだは朱。もう一度押すと閉じる。OK を押すと、その局面に入れ替える。
-  el("m-in").onclick = () => {
-    if (!el("paste").hidden) { el("paste").hidden = true; el("m-in").classList.remove("on"); return; }
-    stop(); el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; el("m-in").classList.add("on"); el("kifu").focus(); };
+  // 「局面入力」: 貼付の札を出す。出ているあいだが、このボタンの処理の最中。もう一度押すと閉じる。OK を押すと、その局面に入れ替える。
+  el("m-in").onclick = async () => {
+    if (BTN.job() === "m-in") { el("paste").hidden = true; BTN.end("m-in"); return; }
+    await BTN.begin("m-in"); if (BTN.job() !== "m-in") return;
+    el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; el("kifu").focus(); };
   onShow = refresh;
   buttons();
   show();
