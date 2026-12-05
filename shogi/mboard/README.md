@@ -1,0 +1,34 @@
+# shogi/mboard
+
+詰将棋の詰み探索のページです。
+
+https://natsumiokishima.github.io/shogi/mboard/
+
+## 使い方
+
+1. 開くと、棋譜を貼り付ける札が出ます。KIF・KIFU・CSA・SFEN のどれかを貼って OK を押すと、その開始局面が問題図になります (指し手が入っていても、使うのは開始局面だけです)。
+2. アドレスバーの URL (`#sfen=…`) が、その問題図の URL です。
+3. 「詰み探索」を押すと、詰む手と手順が出ます。
+   - 「変化」は、いま表示している手数の手の一覧です。攻方の手番なら詰む手、玉方の手番なら受けの手です。行を押すと、その手の手順に替わります。
+   - 「手順」は、選んでいる手順です。行を押すと、その手数の局面になります。
+4. 手順に合駒があるときは「無駄合除外」が押せます。押すと、無駄合を除いた結果に替わります。
+5. 「KIFU出力」で、手順と変化を `tsumeshogi_年月日-時分秒.kifu` の名前で保存します。
+
+画面は 16:9 の横長が前提です。
+
+## 置いてあるファイル
+
+| ファイル | 中身 |
+|---|---|
+| index.html | ページの本体 |
+| sw.js | ページを cross-origin isolated にする service worker (エンジンが使う SharedArrayBuffer に要る) |
+| piece-move.mp3 | 駒音 |
+| fonts/ZenMaruGothic-Bold.woff | 字のフォント Zen Maru Gothic (SIL Open Font License 1.1。fonts/OFL-ZenMaruGothic.txt) |
+| fonts/NotoSansCJKjp-Bold-koma.woff | ☗☖ の 2 字だけを取り出した Noto Sans CJK JP (SIL Open Font License 1.1。fonts/OFL-NotoSansCJK.txt) |
+
+## エンジン
+
+詰み探索には、../engine/komoring-heights/1.1.0-21b5b6d5/ の KomoringHeights を使います。エンジンのライセンスとソースコードの場所は、そのフォルダの README.md にあります。
+このページは、エンジンと USI の文字列でやりとりします。
+
+無駄合の判定は、柿木義一氏の K1.5 規定 (1)(2) によります。
