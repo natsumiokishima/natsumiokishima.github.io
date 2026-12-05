@@ -64,7 +64,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 #bar button:disabled { background: #F1ECE5; border-color: #D5CEC5; box-shadow: none; }
 #bar button:disabled svg, #bar #b-play:disabled svg { opacity: 0.3; }
 #bar #b-play:disabled { background: #F1ECE5; }                    /* 押せないときは、ほかのボタンと同じ淡い色 (色は付けない) */
-#m-in, #m-go, #m-muda, #m-kifu { font-size: calc(var(--cell) * 0.5); }   /* 4 個並べるので、5 字の「無駄合除外」の左右に余白が残る大きさ */
+#m-in, #m-go, #m-muda, #m-kifu { font-size: calc(var(--cell) * 0.5); }   /* 4 個並べるので、5 字の「無駄合除去」の左右に余白が残る大きさ */
 #m-go:disabled, #m-muda:disabled, #m-kifu:disabled { cursor: default; background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); box-shadow: none; }   /* 無効のあいだは淡い色 */
 #logo { object-fit: contain; }
 .mt[hidden] { display: none !important; }
@@ -138,7 +138,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 </div>
 <div id="z-suji"></div><div id="z-dan"></div>
 <img id="logo" class="mt" src="images/tsumi-island-logo-transparent.png" alt="詰み探索アイランド 沖島なつみ 目隠し詰将棋 @ShogiIsland"><div id="m-cand-h" class="mt mh"><i></i>変化</div><ol id="m-cand" class="mt" role="listbox"></ol><div id="m-line-h" class="mt mh"><i></i>手順</div><ol id="m-line" class="mt"></ol>
-<button id="m-in" class="mt" type="button">局面入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除外</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
+<button id="m-in" class="mt" type="button">局面入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除去</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
 <form id="paste" hidden>
 <label id="paste-midashi" for="kifu">KIF/KIFU/CSA/SFEN 貼付</label>
 <textarea id="kifu" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
@@ -1360,7 +1360,7 @@ function main() {
   window.addEventListener("hashchange", () => location.reload());
 
   // ---- 詰み探索。「変化」には、いま表示している手数 (開始局面なら 1 手目) の手を並べ、「手順」には、選んでいる手順を並べる。
-  //      攻方の手番の変化 = その局面で詰む手の全部。玉方の手番の変化 = その局面の受けの全部 (無駄合除外のあとは、無駄合を除く)。
+  //      攻方の手番の変化 = その局面で詰む手の全部。玉方の手番の変化 = その局面の受けの全部 (無駄合除去のあとは、無駄合を除く)。
   const MULTIPV = MB_LAYOUT.cand[4];                               // 一度に調べる変化の数 = 変化の枠の行数
   let root = start === null ? null : TS.parse(start);
   const posAt = prefix => prefix.reduce((p, t) => TS.apply(p, t), root);
@@ -1424,7 +1424,7 @@ function main() {
     el("m-muda").classList.toggle("on", mudaMode && !busy && found !== null && found.length > 0);
     const any = found !== null && found.some(a => hasAigoma(a.line));
     el("m-muda").disabled = !!busy || mudaMode || !any;           // 手順に合駒が 1 つでもあれば有効。除外のあとは無効に戻る
-    el("m-kifu").disabled = !!busy || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除外のあと
+    el("m-kifu").disabled = !!busy || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除去のあと
     for (const b of document.querySelectorAll("#bar button")) b.disabled = !moves.length;
   };
   const work = async fn => {                                       // エンジンを使う仕事。待つあいだ「探索中 N秒」を出す
