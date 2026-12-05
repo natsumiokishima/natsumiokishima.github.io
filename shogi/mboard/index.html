@@ -1075,11 +1075,15 @@ const KH = (() => {
         worker.postMessage({ base: BASE });
       });
       worker.onmessage = e => { if (typeof e.data === "string" && onLine) onLine(e.data); };
-      send("usi"); await until("usiok"); send("isready"); await until("readyok");
+      send("usi"); await until("usiok");
+      // このページがエンジンに渡すのは、いつも攻方の手番の局面。双玉で攻方の玉に王手がかかっていても、手番の側を攻方として解かせる
+      // (既定の true は、王手されている手番の側を玉方として扱う)。
+      send("setoption name RootIsAndNodeIfChecked value false");
+      send("isready"); await until("readyok");
     })();
     return boot;
   }
-  // 局面 (SFEN) を解く。戻り値 { kind: "mate" | "nomate" | "timeout", pv: 手順, multi: [{ mate, pv }] (MultiPV の番号順。最後に出た行) }。
+  // 攻方の手番の局面 (SFEN) を解く。玉方の手番の局面は渡さない。戻り値 { kind: "mate" | "nomate" | "timeout", pv: 手順, multi: [{ mate, pv }] (MultiPV の番号順。最後に出た行) }。
   function solve(sfen, mpv = 1) {
     const key = mpv + "|" + sfen;
     if (cache.has(key)) return Promise.resolve(cache.get(key));
@@ -1360,6 +1364,13 @@ function main() {
     const top = valid.reduce((a, b) => b.len > a.len ? b : a);
     return [top.d, ...(await mudaLineAttack(TS.apply(q, top.d)) || [])];
   }
+  // 王手のあとの局面 q (玉方の手番) の、いちばん長く粘る受けからの手順。受けが無ければ [] (詰み上がり)。詰まない受けがあれば null。
+  // エンジンには、受けを 1 つ指したあとの局面 (攻方の手番) を解かせる。
+  async function longestDefense(q) {
+    let best = [];
+    for (const d of TS.moves(q)) { const r = await KH.solve(TS.toSfen(TS.apply(q, d)), 1); if (r.kind !== "mate") return null; if (1 + r.pv.length > best.length) best = [d, ...r.pv]; }
+    return best;
+  }
   // prefix まで進めた局面の変化。[{ move, line (初手からの手順) }]。攻方は短い順、玉方は長い順。
   async function altsAt(prefix) {
     const key = keyOf(prefix);
@@ -1371,7 +1382,7 @@ function main() {
       for (const m of cand) {
         const q = TS.apply(pos, m);
         if (mudaMode) { const L = await MUDA.convAfterCheck(q); if (L !== null) out.push({ move: m, line: [...prefix, m, ...await mudaLineDefend(q)] }); }
-        else { const r = await KH.solve(TS.toSfen(q), 1); if (r.kind === "mate") out.push({ move: m, line: [...prefix, m, ...r.pv] }); }
+        else { const rest = await longestDefense(q); if (rest !== null) out.push({ move: m, line: [...prefix, m, ...rest] }); }
       }
       out.sort((a, b) => a.line.length - b.line.length);
     } else {
