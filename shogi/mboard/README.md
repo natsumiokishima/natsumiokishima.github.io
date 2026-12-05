@@ -6,8 +6,8 @@ https://natsumiokishima.github.io/shogi/mboard/
 
 ## 使い方
 
-1. 開くと、盤は空です。「局面入力」を押すと、貼付の札が出ます。KIF・KIFU・CSA・SFEN のどれかを貼って OK を押すと、その開始局面が問題図になります (指し手が入っていても、使うのは開始局面だけです)。
-2. 貼った局面は、アドレスバーには出ません。URL は、このページの場所のままです。
+1. 開くと、盤は空で、右にロゴが出ます。「局面入力」を押すと、貼付の札が出ます。KIF・KIFU・CSA・SFEN のどれかを貼って OK を押すと、その開始局面が問題図になります (指し手が入っていても、使うのは開始局面だけです)。
+2. 貼った局面は、アドレスバーにも、ブラウザーにも保存しません。読み込み直す・開き直すと、空の盤から始まります。
 3. 「詰み探索」を押すと、詰む手と手順が出ます。
    - 「変化」は、いま表示している手数の手の一覧です。攻方の手番なら詰む手、玉方の手番なら受けの手です。行を押すと、その手の手順に替わります。
    - 「手順」は、選んでいる手順です。行を押すと、その手数の局面になります。
@@ -30,6 +30,7 @@ https://natsumiokishima.github.io/shogi/mboard/
 | index.html | ページの本体 |
 | sw.js | ページを cross-origin isolated にする service worker (エンジンが使う SharedArrayBuffer に要る) |
 | piece-move.mp3 | 駒音 |
+| images/tsumi-island-logo-transparent.png | 局面が無いあいだに出すロゴ |
 | fonts/ZenMaruGothic-Bold.woff | 字のフォント Zen Maru Gothic (SIL Open Font License 1.1。fonts/OFL-ZenMaruGothic.txt) |
 | fonts/NotoSansCJKjp-Bold-koma.woff | ☗☖ の 2 字だけを取り出した Noto Sans CJK JP (SIL Open Font License 1.1。fonts/OFL-NotoSansCJK.txt) |
 
