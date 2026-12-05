@@ -64,6 +64,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 #bar button:disabled { background: #F1ECE5; border-color: #D5CEC5; box-shadow: none; }
 #bar button:disabled svg, #bar #b-play:disabled svg { opacity: 0.3; }
 #bar #b-play:disabled { background: #F1ECE5; }                    /* 押せないときは、ほかのボタンと同じ淡い色 (色は付けない) */
+#m-in.on:disabled { background: #A79F96 !important; border-color: #A79F96 !important; box-shadow: none; cursor: default; }   /* 処理の最中で、いまは押せない: 色を付けた状態のまま、朱をグレーにする (字は白) */
 #m-in, #m-go, #m-muda, #m-kifu { font-size: calc(var(--cell) * 0.5); }   /* 4 個並べるので、5 字の「無駄合除去」の左右に余白が残る大きさ */
 #m-go:disabled, #m-muda:disabled, #m-kifu:disabled { cursor: default; background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); box-shadow: none; }   /* 無効のあいだは淡い色 */
 #logo { object-fit: contain; }
@@ -83,16 +84,16 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 #kifu { border: calc(var(--cell) * 0.025) solid var(--line); border-radius: calc(var(--cell) * 0.1); background: #FFFFFF; color: var(--ink); }
 #kifu:focus { outline: calc(var(--cell) * 0.03) solid var(--acc); }
 /* 問題入力のメニュー、棋譜取込の札のボタン、盤面編集の OK・キャンセル。見た目は下のボタンと同じ (白い地 = 押せる、淡い色 = 押せない)。 */
-#in-menu button, .eb, #paste #paste-gyo button { padding: 0; margin: 0; border: calc(var(--cell) * 0.025) solid var(--line); border-radius: calc(var(--cell) * 0.16); background: var(--boxf); color: var(--ink);
+.inm button, .eb, #paste #paste-gyo button { padding: 0; margin: 0; border: calc(var(--cell) * 0.025) solid var(--line); border-radius: calc(var(--cell) * 0.16); background: var(--boxf); color: var(--ink);
   font: inherit; font-size: calc(var(--cell) * 0.5); cursor: pointer; box-shadow: 0 calc(var(--cell) * 0.03) calc(var(--cell) * 0.06) rgba(60, 30, 10, 0.18); display: flex; align-items: center; justify-content: center; white-space: nowrap; }
 .eb { z-index: 2; }
 .eb:disabled { cursor: default; background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); box-shadow: none; }
 /* メニュー: 外側はサンドベージュ、ボタンはアイボリー、枠は木の色。マウスを載せたボタンは朱の地に白い字。 */
-#in-menu { z-index: 4; display: flex; gap: calc(var(--cell) * 0.15); padding: calc(var(--cell) * 0.15); background: #E9D8BD; border: calc(var(--cell) * 0.025) solid #BDA17E; border-radius: calc(var(--cell) * 0.16);
+.inm { z-index: 4; display: flex; gap: calc(var(--cell) * 0.15); padding: calc(var(--cell) * 0.15); background: #E9D8BD; border: calc(var(--cell) * 0.025) solid #BDA17E; border-radius: calc(var(--cell) * 0.16);
   box-shadow: 0 calc(var(--cell) * 0.06) calc(var(--cell) * 0.2) rgba(60, 30, 10, 0.3); }
-#in-menu button { flex: 1 1 0; background: #FFF8EB; border-color: #BDA17E; }
-#in-menu button:hover { background: var(--acc); border-color: var(--acc); color: #FFFFFF; }
-#in-menu button:focus, .eb:focus, #paste-gyo button:focus { outline: none; }
+.inm button { flex: 1 1 0; background: #FFF8EB; border-color: #BDA17E; }
+.inm button:hover { background: var(--acc); border-color: var(--acc); color: #FFFFFF; }
+.inm button:focus, .eb:focus, #paste-gyo button:focus { outline: none; }
 /* 棋譜取込の札: 左に「ファイル選択」、右に OK とキャンセル。知らせの行は、知らせが無いときも同じ高さで場所を取る (貼り付ける欄の大きさを変えない)。 */
 #paste #paste-gyo #file-btn { flex: 0 0 calc(var(--cell) * 3.5); }
 #paste #paste-gyo #ok { flex: 0 0 calc(var(--cell) * 1.8); margin-left: auto; }
@@ -166,7 +167,8 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 <div id="z-suji"></div><div id="z-dan"></div>
 <img id="logo" class="mt" src="images/tsumi-island-logo-transparent.png" alt="詰み探索アイランド 沖島なつみ 目隠し詰将棋 @ShogiIsland"><div id="m-cand-h" class="mt mh"><i></i>変化</div><ol id="m-cand" class="mt" role="listbox"></ol><div id="m-line-h" class="mt mh"><i></i>手順</div><ol id="m-line" class="mt"></ol>
 <button id="m-in" class="mt" type="button">問題入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除去</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
-<div id="in-menu" class="mt" hidden><button id="in-kifu" type="button">棋譜取込</button><button id="in-edit" type="button">盤面編集</button></div>
+<div id="in-menu" class="mt inm" hidden><button id="in-kifu" type="button">棋譜取込</button><button id="in-edit" type="button">盤面編集</button></div>
+<div id="in-menu2" class="mt inm" hidden><button id="in-keep" type="button">このまま</button><button id="in-clear" type="button">クリア</button></div>
 <button id="ed-ok" class="mt eb" type="button" hidden disabled>OK</button><button id="ed-cancel" class="mt eb" type="button" hidden>キャンセル</button>
 <svg id="ed-mark" class="mt" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg>
 <input id="file" type="file" accept=".kif,.kifu,.csa,.sfen,.usi,.txt" hidden>
@@ -1344,6 +1346,7 @@ function main() {
   const el = id => document.getElementById(id);
   // ---- ボタンの見た目を決める、ただ 1 つの場所 (下の 9 個と、盤面編集の OK)。ボタンの色・押せるか・字・再生の印は、ここの paint() だけが書き換える。
   //   決まり (どのボタンも同じ): 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中。
+  //   処理の最中で、いまは押せないボタン (棋譜取込・盤面編集のあいだの「問題入力」) は、色を付けた状態のまま、色を朱からグレーにする。
   //   処理の最中のボタンは 1 つだけ (job)。別のボタンの処理を始めると、前の処理は止める。
   //   順序: 始めるときは、朱が画面に描かれてから処理を始める。終わるときは、処理の結果が画面に描かれてから朱を消す。
   //   各ボタンは、begin (始める)・end (終わった)・run (始めて、済んだら終わる) で知らせるだけで、見た目には触らない。
@@ -1351,12 +1354,12 @@ function main() {
     const NAV = ["b-first", "b-prev", "b-play", "b-next", "b-last"];
     const BUSY_LABEL = { "m-go": ["詰み探索", "中断"], "m-muda": ["無駄合除去", "中断"] };     // [ふだんの字, 処理の最中の字]
     let job = null, seq = 0;                                       // job = 処理の最中のボタンの id (無ければ null)
-    let facts = () => ({ position: false, moves: 0, mates: 0, aigoma: false, removed: false, editing: false, editOk: false });   // 画面の中身 (ページの側が教える)
+    let facts = () => ({ position: false, moves: 0, mates: 0, aigoma: false, removed: false, modal: false, editOk: false });   // 画面の中身 (ページの側が教える)
     const cancel = {};                                             // ボタンごとの「処理を止める」やり方
     const enabled = (id, f) =>
+      f.modal ? false :                                            // 棋譜取込・盤面編集のあいだは、下のボタンは全部押せない (押せるのは、その画面の OK・キャンセルなど)
       id === job ? true :                                          // 処理の最中のボタンは、止めるために押せる
       id === "m-in" ? true :
-      f.editing ? false :                                          // 盤面編集のあいだは、ほかのボタンは押せない
       NAV.includes(id) ? f.moves > 0 :                             // 手順があれば動かせる
       id === "m-go" ? f.position :
       id === "m-muda" ? job !== "m-go" && f.aigoma && !f.removed : // 手順に合駒が 1 つでもあれば押せる。除去が済んだあとは押せない
@@ -1489,7 +1492,7 @@ function main() {
   const hasAigoma = line => MUDA.pvHasAigoma(root, line);
   // ボタンの見た目は BTN.paint() だけが決める。ここでは、決めるのに要る画面の中身を教える。
   BTN.setFacts(() => { const any = found !== null && found.some(a => hasAigoma(a.line));
-    return { position: start !== null, moves: moves.length, mates: found === null ? 0 : found.length, aigoma: any, removed: mudaMode, editing: ED.on(), editOk: ED.ok() }; });
+    return { position: start !== null, moves: moves.length, mates: found === null ? 0 : found.length, aigoma: any, removed: mudaMode, modal: inMode === "kifu" || inMode === "edit", editOk: ED.ok() }; });
   BTN.setCancel("m-go", () => KH.stop()); BTN.setCancel("m-muda", () => KH.stop());
   BTN.setCancel("m-in", () => closeInput());
   const buttons = () => {                                          // 画面の中身が変わったら呼ぶ
@@ -1597,7 +1600,10 @@ function main() {
     // OK とキャンセル: 駒台の右の端から右の余白まで、駒箱の下の端から下のボタンの行の上の端まで、の中央に横に並べる
     const okX = L.komadai[0] + L.komadai[2] + (L.logo[0] + L.logo[2] - L.komadai[0] - L.komadai[2] - (2 * BW + GAP)) / 2;
     const okY = tray[1] + tray[3] + (L.go[1] - tray[1] - tray[3] - BTN_H) / 2;
-    const MENU_PAD = 150, menu = [L.in[0], L.in[1] - GAP - BTN_H - 2 * MENU_PAD, 2 * BW + 3 * MENU_PAD, BTN_H + 2 * MENU_PAD];   // メニュー: 「問題入力」のすぐ上、左の端をそろえる
+    // メニュー: 「問題入力」のすぐ上。2 つのボタンの真ん中を「問題入力」の中心にそろえる (「棋譜取込」が左上、「盤面編集」が右上)。
+    // 2 つ目のメニュー (「このまま」「クリア」): 1 つ目が消えたあと、「盤面編集」があった所のすぐ上に、その中心にそろえて出す。
+    const MENU_PAD = 150, MENU_W = 2 * BW + 3 * MENU_PAD, MENU_H = BTN_H + 2 * MENU_PAD, MENU_C = L.in[0] + L.in[2] / 2, MENU_Y = L.in[1] - GAP - MENU_H;
+    const menu = [MENU_C - MENU_W / 2, MENU_Y, MENU_W, MENU_H], menu2 = [MENU_C + (BW + MENU_PAD) / 2 - MENU_W / 2, MENU_Y - GAP - MENU_H, MENU_W, MENU_H];
 
     // 駒箱の部品を作る (一度だけ)。場所は place() が決める。
     const parts = [], mk = (tag, cls, rect) => { const e = document.createElement(tag); e.className = "mt kbp " + cls; e.hidden = true; document.body.appendChild(e); parts.push([e, rect]); return e; };
@@ -1624,7 +1630,7 @@ function main() {
     const typeOfSel = () => sel === null ? null : sel.from === "board" ? board.get(sel.sq).type : sel.type;
 
     // 場所を決める (画面の大きさが変わるたびに layout() から呼ばれる)
-    const place = (put, g) => { geo = g; for (const [e, rect] of parts) put(e, rect); put(el("in-menu"), menu);
+    const place = (put, g) => { geo = g; for (const [e, rect] of parts) put(e, rect); put(el("in-menu"), menu); put(el("in-menu2"), menu2);
       put(el("ed-ok"), [okX, okY, BW, BTN_H]); put(el("ed-cancel"), [okX + BW + GAP, okY, BW, BTN_H]); put(mark, [0, 0, L.W, L.H]); };
 
     // 四隅のかぎ形の線 (チェスの盤のページで駒を選んだときの印と同じ形: 40 の升に対して、内側へ 2、腕 10.6、角の丸み 2.1、線の太さ 1.8)
@@ -1712,16 +1718,22 @@ function main() {
         return toSfen({ board, hands: { b: hand, w: rest }, turn: "b" }); } };
   })();
   layoutExtra = ED.place;
-  let inMode = null;                                               // 「問題入力」の中の段階: null (閉じている) / "menu" / "kifu" (棋譜取込) / "edit" (盤面編集)
-  closeInput = () => { el("in-menu").hidden = true; el("paste").hidden = true;
-    if (inMode === "edit") { ED.close(); showOverride = null; buttons(); show(); }
-    inMode = null; };
+  let inMode = null;                                               // 「問題入力」の中の段階: null (閉じている) / "menu" / "menu2" (このまま・クリア) / "kifu" (棋譜取込) / "edit" (盤面編集)
+  //   "menu"・"menu2" のあいだは、「問題入力」をもう一度押すと閉じる。"kifu"・"edit" のあいだは、下のボタンは全部押せない (閉じるのは、その画面のキャンセル)。
+  closeInput = () => { el("in-menu").hidden = true; el("in-menu2").hidden = true; el("paste").hidden = true;
+    const was = inMode; inMode = null;
+    if (was === "edit") { ED.close(); showOverride = null; show(); }
+    buttons(); };
   el("m-in").onclick = async () => {
     if (BTN.job() === "m-in") { closeInput(); BTN.end("m-in"); return; }
     await BTN.begin("m-in"); if (BTN.job() !== "m-in") return;
     stop(); inMode = "menu"; el("in-menu").hidden = false; };
-  el("in-kifu").onclick = () => { el("in-menu").hidden = true; inMode = "kifu"; el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; el("kifu").focus(); };
-  el("in-edit").onclick = () => { el("in-menu").hidden = true; inMode = "edit"; ED.open(start); showOverride = ED.paint; buttons(); show(); };
+  el("in-kifu").onclick = () => { el("in-menu").hidden = true; inMode = "kifu"; el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; buttons(); el("kifu").focus(); };
+  el("in-edit").onclick = () => { el("in-menu").hidden = true; inMode = "menu2"; el("in-menu2").hidden = false; };
+  // 「このまま」は、いまの盤と駒台から編集を始める。「クリア」は、盤と駒台を空にして始める。どちらも、そのあとで駒箱を出す。
+  const startEdit = sfen => { el("in-menu2").hidden = true; inMode = "edit"; ED.open(sfen); showOverride = ED.paint; buttons(); show(); };
+  el("in-keep").onclick = () => startEdit(start);
+  el("in-clear").onclick = () => startEdit(null);
   el("cancel").onclick = () => { closeInput(); BTN.end("m-in"); };
   el("ed-cancel").onclick = () => { closeInput(); BTN.end("m-in"); };
   el("ed-ok").onclick = () => { if (!ED.ok()) return; const sfen = ED.sfen(); ED.close(); showOverride = null; inMode = null; setPosition(sfen).then(() => BTN.end("m-in")); };
