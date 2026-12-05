@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>将棋盤</title>
+<title>詰み探索アイランド</title>
 <style>
 html, body { margin: 0; height: 100%; background: #FFFFFF; overflow: hidden; }
 body { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
@@ -1326,7 +1326,7 @@ function main() {
     if (!Number.isInteger(n)) throw new Error("num が整数でない");
     if (n < 0 || n > moves.length) n = moves.length;
   } catch (e) {
-    if (e) document.title = "将棋盤 (局面が読めない: " + e.message + ")";
+    if (e) document.title = "詰み探索アイランド (局面が読めない: " + e.message + ")";
     start = null; moves = []; n = 0;
   }
   let onShow = null;                                               // 表示の手数が変わるたびに呼ぶ (変化の枠の更新)
