@@ -1615,6 +1615,7 @@ function main() {
 
     let on = false, board = new Map(), hand = {}, sel = null, geo = null;                          // sel = 選んでいる駒 (下の 3 つの形のどれか)
     //   { from: "box", type, side, promoted } / { from: "board", sq } / { from: "hand", type }
+    //   決まり: 駒を選ぶと、置ける先・選べる先以外が暗くなる。その 1 枚を置く・移す・戻すと、選択が外れて、画面が元の明るさに戻る (うまくいった合図)。
     const onBoard = t => [...board.values()].filter(p => p.type === t).length;
     const kingLeft = side => ![...board.values()].some(p => p.type === "king" && p.side === side);
     const left = t => t === "king" ? (kingLeft("b") ? 1 : 0) + (kingLeft("w") ? 1 : 0) : KOMA_ALL[t] - onBoard(t) - (hand[t] || 0);   // 駒箱に残っている枚数
@@ -1680,8 +1681,7 @@ function main() {
     const clickSquare = sq => {
       if (board.has(sq)) { sel = sel !== null && sel.from === "board" && sel.sq === sq ? null : { from: "board", sq }; paint(); return; }   // 駒のある升: その駒を選ぶ (選んでいた駒なら、やめる)
       if (sel === null) return;
-      if (sel.from === "box") { board.set(sq, { side: sel.side, type: sel.type, promoted: sel.promoted });
-        if (sel.type === "king" ? true : left(sel.type) === 0) sel = null; }          // 続けて置けるように、残りがあるあいだは選んだまま
+      if (sel.from === "box") { board.set(sq, { side: sel.side, type: sel.type, promoted: sel.promoted }); sel = null; }   // 1 枚置いたら、その駒の作業は終わり。選択を外し、画面を元の明るさに戻す
       else if (sel.from === "board") { const p = lift(); board.set(sq, p); sel = null; }
       else { lift(); board.set(sq, { side: "b", type: sel.type, promoted: false }); sel = null; }
       paint();
@@ -1689,7 +1689,7 @@ function main() {
     const clickKomadai = type => {                                  // type = 押した駒台の駒 (駒でない所なら null)
       if (sel === null) { if (type !== null) { sel = { from: "hand", type }; paint(); } return; }
       if (sel.from === "hand") { sel = type === null || type === sel.type ? null : { from: "hand", type }; paint(); return; }
-      if (sel.from === "box") { if (toHand(sel.type) && left(sel.type) === 0) sel = null; paint(); return; }
+      if (sel.from === "box") { if (toHand(sel.type)) sel = null; paint(); return; }          // 駒台に置けたら、選択を外す (玉や、駒台がいっぱいで置けないときは、選んだまま)
       const t = board.get(sel.sq).type; if (t !== "king" && handCount() < KOMADAI_MAX) { lift(); toHand(t); sel = null; } paint();
     };
     el("view").addEventListener("click", e => {
