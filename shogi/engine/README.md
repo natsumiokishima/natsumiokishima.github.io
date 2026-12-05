@@ -16,3 +16,5 @@ engine/
 | エンジン | 版 | フォルダ | ライセンス |
 |---|---|---|---|
 | KomoringHeights (詰将棋) | 1.1.0 (21b5b6d5) | komoring-heights/1.1.0-21b5b6d5/ | GPL-3.0-only |
+| やねうら王 + つようら王11mini | 9.80git (c1b80eaa) | tuyouraou-11mini/9.80git-c1b80eaa/ | GPL-3.0 (エンジン)、MIT (評価関数) |
+| やねうら王 + つようら王11micro | 9.80git (c1b80eaa) | tuyouraou-11micro/9.80git-c1b80eaa/ | GPL-3.0 (エンジン)、MIT (評価関数) |
