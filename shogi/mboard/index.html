@@ -1581,7 +1581,8 @@ function main() {
   //   棋譜取込: 棋譜を貼って OK を押すか、「ファイル選択」で棋譜のファイルを選ぶと、その開始局面に入れ替える。キャンセルは何も変えずに閉じる。
   //   盤面編集: 盤の右に駒箱を出す。駒箱の駒を押して選び、盤の升か駒台を押すと、そこに置く (駒台に置いた駒は攻方の持駒)。
   //             盤や駒台の駒を押すと選び、別の升・駒台・駒箱のその駒の列を押すと、そこへ移す (駒箱なら戻す)。選んでいる駒は、升の四隅のかぎ形の線で囲む。
-  //             盤や駒台の駒を選んでいるあいだは、置ける先 (盤・駒台・駒箱のその駒の列) 以外を少し暗くする。
+  //             駒を選んでいるあいだは、置ける先・選べる先以外を少し暗くする。明るいまま残すのは、盤と駒台と、
+  //             駒箱の駒を選んだときは駒箱の全体、盤や駒台の駒を選んだときは駒箱のその駒の列。
   //             OK で、その局面に入れ替える (玉方の玉が盤に無いあいだは押せない)。置かなかった駒は、攻方の玉を除いて、すべて玉方の持駒。
   const ED = (() => {
     const L = MB_LAYOUT, T = ["king", "hisha", "kaku", "kin", "gin", "kei", "kyo", "fu"];
@@ -1641,14 +1642,18 @@ function main() {
       T.forEach((t, i) => { const n = left(t); pills[i].textContent = String(n); pills[i].dataset.zero = String(n === 0); });
       for (const k of koma) { const gone = k.type === "king" ? !kingLeft(k.side) : left(k.type) === 0; k.el.dataset.gone = String(gone); }
       mark.textContent = "";
+      // 駒を選んでいるあいだは、置ける先・選べる先 (holes) 以外を少し暗くする。holes は [x, y, 幅, 高さ, 角の丸み (無ければ 0)]
+      const dimExcept = holes => { const dim = document.createElementNS(NS, "path"); dim.setAttribute("fill-rule", "evenodd"); dim.setAttribute("fill", "rgba(20, 10, 5, 0.38)");
+        const hole = ([x, y, w, h, r = 0]) => r ? "M" + num(x + r) + "," + num(y) + "h" + num(w - 2 * r) + "a" + r + "," + r + " 0 0 1 " + r + "," + r + "v" + num(h - 2 * r) + "a" + r + "," + r + " 0 0 1 " + (-r) + "," + r
+            + "h" + num(-(w - 2 * r)) + "a" + r + "," + r + " 0 0 1 " + (-r) + "," + (-r) + "v" + num(-(h - 2 * r)) + "a" + r + "," + r + " 0 0 1 " + r + "," + (-r) + "Z"
+          : "M" + num(x) + "," + num(y) + "h" + num(w) + "v" + num(h) + "h" + num(-w) + "Z";
+        dim.setAttribute("d", "M0,0H" + L.W + "V" + L.H + "H0Z" + holes.map(hole).join("")); mark.appendChild(dim); };
       if (sel !== null) {
         if (sel.from === "box") { const k = koma.find(x => x.type === sel.type && x.side === sel.side && x.promoted === sel.promoted);
+          dimExcept([L.board, L.komadai, [...tray, 200]]);          // 駒箱の駒を選んでいる: 盤、駒台、駒箱の全体を明るいまま残す (別の駒に選び直せるように。角は外箱の丸み 0.2 升に合わせる)
           mark.appendChild(corners([cl[0] + PITCH * k.col + (PITCH - ROW_H) / 2, cl[1] + CNT_H + ROW_H * k.row, ROW_H, ROW_H], "#FFFFFF")); }
-        else {                                                      // 盤・駒台の駒を選んでいる: 置ける先 (盤、駒台、駒箱のその駒の列) 以外を少し暗くする
-          const col = T.indexOf(typeOfSel()), holes = [L.board, L.komadai, [cl[0] + PITCH * col, cl[1], PITCH, cl[3]]];
-          const dim = document.createElementNS(NS, "path"); dim.setAttribute("fill-rule", "evenodd"); dim.setAttribute("fill", "rgba(20, 10, 5, 0.38)");
-          dim.setAttribute("d", "M0,0H" + L.W + "V" + L.H + "H0Z" + holes.map(h => "M" + num(h[0]) + "," + num(h[1]) + "h" + num(h[2]) + "v" + num(h[3]) + "h" + num(-h[2]) + "Z").join(""));
-          mark.appendChild(dim);
+        else {                                                      // 盤・駒台の駒を選んでいる: 盤、駒台、駒箱のその駒の列を明るいまま残す
+          dimExcept([L.board, L.komadai, [cl[0] + PITCH * T.indexOf(typeOfSel()), cl[1], PITCH, cl[3]]]);
           let rect = null;
           if (sel.from === "board") rect = squareRect(sel.sq);
           else { const use = el("koma-isshiki").children[board.size + handTypes.indexOf(sel.type)];
