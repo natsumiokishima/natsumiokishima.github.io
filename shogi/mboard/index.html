@@ -52,13 +52,18 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 #zahyo { display: none; }
 .zh { position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center; font-size: calc(var(--cell) * 0.42); line-height: 1; }
 #bar { display: contents; }
-#bar button, #m-go, #m-muda, #m-kifu { padding: 0; border: calc(var(--cell) * 0.025) solid var(--line); border-radius: calc(var(--cell) * 0.16); background: var(--boxf); color: var(--ink);
+#bar button, #m-in, #m-go, #m-muda, #m-kifu { padding: 0; border: calc(var(--cell) * 0.025) solid var(--line); border-radius: calc(var(--cell) * 0.16); background: var(--boxf); color: var(--ink);
   font: inherit; font-size: calc(var(--cell) * 0.56); cursor: pointer; box-shadow: 0 calc(var(--cell) * 0.03) calc(var(--cell) * 0.06) rgba(60, 30, 10, 0.18); display: flex; align-items: center; justify-content: center; }
 #bar button svg { width: calc(var(--cell) * 0.6); height: calc(var(--cell) * 0.6); stroke: var(--ink); stroke-width: 3; }
-#bar #b-play, #m-go { background: var(--acc); border-color: var(--acc); color: #FFFFFF; }
-#bar #b-play svg { fill: #FFFFFF; stroke: #FFFFFF; }
-#bar button:disabled svg { opacity: 0.3; }
-#bar #b-play:disabled { background: #DDBFB5; border-color: #DDBFB5; }
+/* ボタンの見た目は、どのボタンも同じ 3 つ: 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = いま働いている。 */
+#bar #b-play { background: var(--boxf); }
+#bar #b-play svg { fill: var(--ink); stroke: var(--ink); }
+#bar button.on, .mt.on { background: var(--acc) !important; border-color: var(--acc) !important; color: #FFFFFF !important; }
+#bar button.on svg, #bar button.on svg * { fill: #FFFFFF !important; stroke: #FFFFFF !important; }
+#bar button:disabled { background: #F1ECE5; border-color: #D5CEC5; box-shadow: none; }
+#bar button:disabled svg, #bar #b-play:disabled svg { opacity: 0.3; }
+#bar #b-play:disabled { background: #F1ECE5; }                    /* 押せないときは、ほかのボタンと同じ淡い色 (色は付けない) */
+#m-in, #m-go, #m-muda, #m-kifu { font-size: calc(var(--cell) * 0.5); }   /* 4 個並べるので、5 字の「無駄合除外」の左右に余白が残る大きさ */
 #m-go:disabled, #m-muda:disabled, #m-kifu:disabled { cursor: default; background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); box-shadow: none; }   /* 無効のあいだは淡い色 */
 .mt { color: var(--ink); font-size: calc(var(--cell) * 0.5); line-height: 1.2; }
 .mh { display: flex; align-items: center; font-size: calc(var(--cell) * 0.62); white-space: nowrap; }
@@ -130,9 +135,9 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 </div>
 <div id="z-suji"></div><div id="z-dan"></div>
 <div id="m-cand-h" class="mt mh"><i></i>変化</div><ol id="m-cand" class="mt" role="listbox"></ol><div id="m-line-h" class="mt mh"><i></i>手順</div><ol id="m-line" class="mt"></ol>
-<button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除外</button><button id="m-kifu" class="mt" type="button" disabled>KIFU出力</button>
+<button id="m-in" class="mt" type="button">局面入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除外</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
 <form id="paste" hidden>
-<label id="paste-midashi" for="kifu">KIF / KIFU / CSA / SFEN</label>
+<label id="paste-midashi" for="kifu">KIF/KIFU/CSA/SFEN 貼付</label>
 <textarea id="kifu" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
 <div id="paste-notice" role="alert"></div>
 <div id="paste-gyo"><button id="ok" type="submit">OK</button></div>
@@ -620,7 +625,7 @@ function frame(tsume, banno, tate) {
 // 部品は盤の 9 筋にそろえる (幅は升目の幅と同じ)。部品の高さ (盤との間のすき間こみ) は、升の横幅の 1.1 倍を見込む。
 // 縦の配置では、画面の縦の余りを使って、ボタンを升の横幅の UI_TALL 倍まで高くする。
 const UI_UNITS = CELL_W * 1.1, UI_TALL = 1.6;
-const MB_LAYOUT = {"W": 24432, "H": 13743, "font": 0.5, "margin": 600, "board": [600, 1150, 9429, 10286], "suji": [600, 600, 9429, 550], "dan": [10029, 1150, 750, 10286], "komadai": [10779, 8007, 3429, 3429], "candHead": [10779, 600, 7002, 1000], "cand": [10779, 1600, 7002, 6007, 8], "lineHead": [18281, 600, 5551, 1000], "line": [18281, 1600, 5551, 9836, 13], "nav": [[600, 11893, 1725, 1250], [2525, 11893, 1725, 1250], [4450, 11893, 1725, 1250], [6375, 11893, 1725, 1250], [8300, 11893, 1725, 1250]], "go": [10779, 11893, 4217, 1250], "muda": [15196, 11893, 4217, 1250], "kifu": [19613, 11893, 4219, 1250], "col": {"num": 700, "padx": 250, "gapx": 150, "te": 4000, "su": 1300}}, KOMA_DX = 87.500;
+const MB_LAYOUT = {"W": 24432, "H": 13743, "font": 0.5, "margin": 600, "board": [600, 1150, 9429, 10286], "suji": [600, 600, 9429, 550], "dan": [10029, 1150, 750, 10286], "komadai": [10779, 8007, 3429, 3429], "candHead": [10779, 600, 7002, 1000], "cand": [10779, 1600, 7002, 6007, 8], "lineHead": [18281, 600, 5551, 1000], "line": [18281, 1600, 5551, 9836, 13], "nav": [[600, 11893, 1725, 1250], [2525, 11893, 1725, 1250], [4450, 11893, 1725, 1250], [6375, 11893, 1725, 1250], [8300, 11893, 1725, 1250]], "in": [10779, 11893, 3113, 1250], "go": [14092, 11893, 3113, 1250], "muda": [17405, 11893, 3113, 1250], "kifu": [20718, 11893, 3114, 1250], "col": {"num": 700, "padx": 250, "gapx": 150, "te": 4000, "su": 1300}}, KOMA_DX = 87.500;
 function layout(tsume, banno) {
   const L = MB_LAYOUT, W = document.documentElement.clientWidth, H = document.documentElement.clientHeight;
   const u = Math.min(W / L.W, H / L.H), cell = u * 1000, ox = (W - L.W * u) / 2, oy = (H - L.H * u) / 2;
@@ -633,7 +638,7 @@ function layout(tsume, banno) {
   put(svg, [L.board[0], L.board[1], L.board[2] + L.dan[2] + L.komadai[2], L.board[3]]);
   for (const id of ["bar", "paste"]) el(id).style.setProperty("--cell", cell + "px");
   [...el("bar").children].forEach((b, i) => put(b, L.nav[i]));
-  put(el("m-go"), L.go); put(el("m-muda"), L.muda); put(el("m-kifu"), L.kifu); put(el("m-cand-h"), L.candHead); put(el("m-line-h"), L.lineHead);
+  put(el("m-in"), L.in); put(el("m-go"), L.go); put(el("m-muda"), L.muda); put(el("m-kifu"), L.kifu); put(el("m-cand-h"), L.candHead); put(el("m-line-h"), L.lineHead);
   for (const id of ["m-cand", "m-line"]) { const v = id === "m-cand" ? L.cand : L.line; put(el(id), v); el(id).style.setProperty("--row", v[3] / v[4] * u - 0.05 * cell / v[4] + "px"); }
   put(el("paste"), L.board);
   // 座標: 筋の数字は盤の上、段の字は盤の右 (升目の中心にそろえる)
@@ -1292,7 +1297,7 @@ function main() {
   const el = id => document.getElementById(id);
   let timer = null, sec = 3;                                       // sec は SECONDS の番号
   const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; }
-                       el("i-play").style.display = ""; el("i-stop").style.display = "none"; };
+                       el("i-play").style.display = ""; el("i-stop").style.display = "none"; el("b-play").classList.remove("on"); };
   const go = k => { n = Math.min(Math.max(k, 0), moves.length); show(); };
   // 駒音。1 手進んだときに鳴らす (ファイルが無い、鳴らせない、のときは何もしない)。
   const sound = new Audio(SOUND_FILE);
@@ -1315,7 +1320,7 @@ function main() {
                        unlock();
                        if (n >= moves.length) go(0);
                        timer = setInterval(tick, 2000);
-                       el("i-play").style.display = "none"; el("i-stop").style.display = ""; };
+                       el("i-play").style.display = "none"; el("i-stop").style.display = ""; el("b-play").classList.add("on"); };
   el("b-first").onclick = () => { stop(); go(0); };
   el("b-prev").onclick = () => { stop(); go(n - 1); };
   el("b-next").onclick = () => { stop(); step(); };
@@ -1333,14 +1338,14 @@ function main() {
   el("paste").onsubmit = event => {
     event.preventDefault();
     const text = el("kifu").value;
-    if (text.trim() === "") { el("paste-notice").textContent = ""; el("paste").hidden = true; return; }
+    if (text.trim() === "") { el("paste-notice").textContent = ""; el("paste").hidden = true; el("m-in").classList.remove("on"); return; }
     let g;
     try { g = readPasted(text); } catch (e) { el("paste-notice").textContent = e.message; el("kifu").focus(); return; }
-    location.hash = "sfen=" + urlText({ sfen: g.sfen, moves: [] });
+    const next = "#sfen=" + urlText({ sfen: g.sfen, moves: [] });
+    if (next === decodeURIComponent(location.hash) || next === location.hash) location.reload(); else location.hash = next;     // 同じ局面を入れ直したときも、最初からやり直す
   };
   // # が書き換わったとき (貼り付けの OK、戻る・進む、アドレスバーでの書き換え) は、その URL で読み込み直す。
   window.addEventListener("hashchange", () => location.reload());
-  if (!given) { el("paste").hidden = false; el("kifu").focus(); }
 
   // ---- 詰み探索。「変化」には、いま表示している手数 (開始局面なら 1 手目) の手を並べ、「手順」には、選んでいる手順を並べる。
   //      攻方の手番の変化 = その局面で詰む手の全部。玉方の手番の変化 = その局面の受けの全部 (無駄合除外のあとは、無駄合を除く)。
@@ -1399,8 +1404,10 @@ function main() {
   const nameAt = (line, k) => { const pos = parseSfen(start); let prev = null; for (let i = 0; i < k - 1; i++) { prev = line[i].slice(2, 4); applyMove(pos, line[i]); } return usiToKi2(pos, line[k - 1], prev); };
   const state = t => { el("m-cand").textContent = ""; const li = document.createElement("li"); li.className = "st"; li.setAttribute("role", "status"); li.textContent = t; el("m-cand").appendChild(li); };
   const hasAigoma = line => MUDA.pvHasAigoma(root, line);
+  // ボタンの見た目は、どのボタンも同じ 3 つ: 淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = いま働いている。
   const buttons = () => {
-    el("m-go").disabled = start === null; el("m-go").textContent = busy ? "中断" : "詰み探索";
+    el("m-go").disabled = start === null; el("m-go").textContent = busy ? "中断" : "詰み探索"; el("m-go").classList.toggle("on", !!busy);
+    el("m-muda").classList.toggle("on", mudaMode && !busy && found !== null && found.length > 0);
     const any = found !== null && found.some(a => hasAigoma(a.line));
     el("m-muda").disabled = !!busy || mudaMode || !any;           // 手順に合駒が 1 つでもあれば有効。除外のあとは無効に戻る
     el("m-kifu").disabled = !!busy || found === null || !found.length || (any && !mudaMode);   // 合駒の無い手順なら探索のあと、合駒があれば無駄合除外のあと
@@ -1467,6 +1474,10 @@ function main() {
     const name = "tsumeshogi_" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + ".kifu";
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([kifText()], { type: "text/plain;charset=utf-8" })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  // 「局面入力」: 貼付の札を出す。出ているあいだは朱。もう一度押すと閉じる。OK を押すと、その局面の URL (#sfen=…) で読み込み直す。
+  el("m-in").onclick = () => {
+    if (!el("paste").hidden) { el("paste").hidden = true; el("m-in").classList.remove("on"); return; }
+    stop(); el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; el("m-in").classList.add("on"); el("kifu").focus(); };
   onShow = refresh;
   buttons();
   show();
