@@ -1583,10 +1583,11 @@ function main() {
     catch (e) { if (e.message !== "stop" && e.message !== "timeout") { state("エンジンを起動できません"); console.error(e); } return [null, false]; }
     finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; } }
   };
+  const ding = () => { try { sound.currentTime = 0; const p = sound.play(); if (p) p.catch(() => {}); } catch (e) {} };   // 駒音
   // 手順: 「0 開始局面」の行から始める。ハイライトは、いまの盤面を作った行 (局面 N なら N 手目の行、局面 0 なら「0 開始局面」)。
   const setLine = line => { moves.length = 0; moves.push(...line); el("m-line").textContent = "";
     if (moves.length) row("m-line", "0", "開始局面", null).onclick = () => { stop(); go(0); };
-    moves.forEach((mv, i) => { const li = row("m-line", String(i + 1), nameAt(moves, i + 1), null); li.onclick = () => { stop(); go(i + 1); }; }); buttons(); };
+    moves.forEach((mv, i) => { const li = row("m-line", String(i + 1), nameAt(moves, i + 1), null); li.onclick = () => { stop(); const before = n; go(i + 1); if (n !== before) ding(); }; }); buttons(); };
   const paintLine = () => { const box = el("m-line");
     [...box.children].forEach((li, i) => { li.setAttribute("aria-current", String(i === n));
       if (i === n) { if (li.offsetTop < box.scrollTop) box.scrollTop = li.offsetTop; else if (li.offsetTop + li.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = li.offsetTop + li.offsetHeight - box.clientHeight; } }); };
@@ -1804,7 +1805,7 @@ function main() {
 
     const visible = v => { for (const [e] of parts) { if (e instanceof SVGElement) e.style.display = v ? "" : "none"; else e.hidden = !v; }   // SVG の部品は hidden が効かないので display で隠す
       for (const id of ["ed-ok", "ed-cancel"]) el(id).hidden = !v; mark.style.display = v ? "" : "none"; };
-    return { on: () => on, ok, place, paint,
+    return { on: () => on, ok, place, paint, corners, squareRect, mark, geo: () => geo,
       open(sfen) { board = new Map(); hand = {}; sel = null;        // いまの局面があれば、そこから始める
         if (sfen !== null) { const p = parseSfen(sfen); board = p.board; hand = { ...p.hands.b }; }
         on = true; visible(true); },
@@ -1843,7 +1844,43 @@ function main() {
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder("shift_jis").decode(buf); }
     if (inMode !== "kifu") return;
     el("kifu").value = text; el("paste").requestSubmit(); };
-  onShow = refresh;
+  // ---- 盤の駒を動かして、「手順」の次の手を進める。
+  //   手番の側の駒 (盤の駒、駒台の持駒) を押すと選び、その升の四隅にかぎ形の線を付ける。続けて行き先の升を押し、それが手順の次の手なら、1 手進める。
+  //   手順の次の手でない升を押したときは、選択を外す。選んでいる駒をもう一度押しても外す。玉方の持駒は画面に無いので、玉方が駒を打つ手は、打つ升を押す。
+  const PLAY = (() => {
+    let sel = null;                                                 // { from: "board", sq } / { from: "hand", type }
+    const key = t => t[0] + "," + (t.charCodeAt(1) - 96);
+    const now = () => { const pos = parseSfen(start); for (let i = 0; i < n; i++) applyMove(pos, moves[i]); return pos; };
+    const able = () => start !== null && !ED.on() && inMode === null && picking === null && n < moves.length;
+    const clear = () => { if (sel === null) return; sel = null; if (!ED.on()) { ED.mark.textContent = ""; ED.mark.style.display = "none"; } };
+    const paint = pos => { ED.mark.textContent = ""; ED.mark.style.display = "";
+      let rect = null;
+      if (sel.from === "board") rect = ED.squareRect(sel.sq);
+      else { const types = handLayout(pos.hands.b).map(x => x[0]), use = el("koma-isshiki").children[pos.board.size + types.indexOf(sel.type)], g = ED.geo();
+        if (use && g) { const r = use.getBoundingClientRect(), cx = (r.left + r.width / 2 - g.ox) / g.u, cy = (r.top + r.height / 2 - g.oy) / g.u, chh = CELL_H / CELL_W * 1000; rect = [cx - 500, cy - chh / 2, 1000, chh]; } }
+      if (rect) ED.mark.appendChild(ED.corners(rect, "#2A1B12")); };
+    const play = () => { clear(); stop(); const before = n; go(n + 1); if (n > before) ding(); };
+    el("view").addEventListener("click", e => {
+      if (!able()) return;
+      const pos = now(), mv = moves[n], drop = mv[1] === "*", to = key(mv.slice(2, 4));
+      const m = el("view").getScreenCTM().inverse(), x = e.clientX * m.a + e.clientY * m.c + m.e, y = e.clientX * m.b + e.clientY * m.d + m.f;
+      const col = Math.floor((x + C.BOARD_W / 2 - C.MARGIN) / CELL_W), rw = Math.floor((y + C.BOARD_H / 2 - C.MARGIN) / CELL_H);
+      if (col >= 0 && col < 9 && rw >= 0 && rw < 9) { const sq = (9 - col) + "," + (rw + 1), p = pos.board.get(sq);
+        if (sel !== null && sel.from === "board" && sel.sq === sq) { clear(); return; }                       // 選んでいる駒をもう一度押した
+        if (sel !== null && sel.from === "board" && !drop && key(mv.slice(0, 2)) === sel.sq && sq === to) { play(); return; }
+        if (sel !== null && sel.from === "hand" && drop && SFEN_TYPE[mv[0]] === sel.type && sq === to) { play(); return; }
+        if (p && p.side === pos.turn) { sel = { from: "board", sq }; paint(pos); return; }                    // 手番の側の駒: 選ぶ (選び直す)
+        if (sel === null && drop && pos.turn !== "b" && sq === to) { play(); return; }                         // 玉方が駒を打つ手: 打つ升を押す
+        clear(); return; }
+      const kx = C.BOARD_W / 2 + KOMA_DX, ky = C.BOARD_H / 2 - C.SIDE_H;
+      if (pos.turn === "b" && x >= kx && x <= kx + C.SIDE_W && y >= ky && y <= ky + C.SIDE_H) { const i = [...el("koma-isshiki").children].indexOf(e.target);
+        const type = i >= pos.board.size ? handLayout(pos.hands.b).map(t => t[0])[i - pos.board.size] : null;
+        if (!type || (sel !== null && sel.from === "hand" && sel.type === type)) { clear(); return; }
+        sel = { from: "hand", type }; paint(pos); }
+    });
+    return { clear };
+  })();
+  onShow = () => { PLAY.clear(); refresh(); };
   buttons();
   show();
 
