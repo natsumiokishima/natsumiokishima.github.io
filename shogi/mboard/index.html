@@ -1729,9 +1729,13 @@ function main() {
     await BTN.begin("m-in"); if (BTN.job() !== "m-in") return;
     stop(); inMode = "menu"; el("in-menu").hidden = false; };
   el("in-kifu").onclick = () => { el("in-menu").hidden = true; inMode = "kifu"; el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; buttons(); el("kifu").focus(); };
-  el("in-edit").onclick = () => { el("in-menu").hidden = true; inMode = "menu2"; el("in-menu2").hidden = false; };
   // 「このまま」は、いまの盤と駒台から編集を始める。「クリア」は、盤と駒台を空にして始める。どちらも、そのあとで駒箱を出す。
-  const startEdit = sfen => { el("in-menu2").hidden = true; inMode = "edit"; ED.open(sfen); showOverride = ED.paint; buttons(); show(); };
+  const startEdit = sfen => { el("in-menu").hidden = true; el("in-menu2").hidden = true; inMode = "edit"; ED.open(sfen); showOverride = ED.paint; buttons(); show(); };
+  // 盤にも駒台にも駒が一枚もないときは、「このまま」と「クリア」の結果が同じなので、その二択を出さずに、すぐ駒箱を出す。
+  const noPieces = () => { if (start === null) return true; const p = parseSfen(start);
+    return p.board.size === 0 && Object.values(p.hands.b).every(n => !n); };
+  el("in-edit").onclick = () => { if (noPieces()) { startEdit(null); return; }
+    el("in-menu").hidden = true; inMode = "menu2"; el("in-menu2").hidden = false; };
   el("in-keep").onclick = () => startEdit(start);
   el("in-clear").onclick = () => startEdit(null);
   el("cancel").onclick = () => { closeInput(); BTN.end("m-in"); };
