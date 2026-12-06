@@ -443,8 +443,45 @@ function compositions(n, maxRows) {
   return out;
 }
 
+// 大駒 (飛・角) と小駒 (金・銀・桂・香) の段の分け方。歩以外が 4 枚以上で、大駒と小駒の両方があるときに使う (それ以外は null)。
+//   1. 上から 大駒の段 → 小駒の段 → 歩の段。駒台に入る分け方のうち、段の数がいちばん少なく、同じなら いちばん広い段が狭いもの。
+//      そのあと、3 種類以上・5 枚以上の段は、種類の境目で 2 つに分ける (入るときだけ)。
+//   2. 1 が駒台に入らなければ、大駒と小駒を 飛角金銀桂香 の順に 1 列にして、種類の境目だけで区切る (同じ種類の駒を 2 つの段に分けない)。
+//      歩は歩だけの段。段の数がいちばん少なく、同じなら各段の枚数がいちばん揃うもの、それも同じなら上の段が少ないもの。
+//   3. 2 も入らなければ null (handLayout の決まりで並べる)。
+function bigSmallRows(hand, sepMin, centered) {
+  const big = [], small = [], pawns = [];
+  for (const t of HAND_ORDER) for (let i = 0; i < (hand[t] || 0); i++) (t === "hisha" || t === "kaku" ? big : t === "fu" ? pawns : small).push(t);
+  if (!(big.length && small.length && big.length + small.length >= 4)) return null;
+  const fit = rs => { const res = centerLayout(rs, centered(rs), sepMin);
+    return Math.max(...rs.map(r => r.width)) <= C.SIDE_W + 1e-9 && res.gap >= -1e-9 && verify(rs, res.pos) <= 1e-6 ? res.pos : null; };
+  let chosen = null;
+  for (let a = 1; a <= big.length; a++) for (let b = 1; b <= small.length; b++) for (let c = pawns.length ? 1 : 0; c <= pawns.length; c++) {
+    const rs = balanced(big, a).concat(balanced(small, b), c ? balanced(pawns, c) : []).map(rowOf), n = a + b + c, widest = Math.max(...rs.map(r => r.width));
+    if (chosen && (n > chosen.n || (n === chosen.n && widest >= chosen.widest))) continue;
+    const pos = fit(rs); if (pos) chosen = { n, widest, rows: rs, pos };
+  }
+  if (chosen) {
+    const parts = chosen.rows.flatMap(r => splitMixed(r.types));
+    if (parts.length > chosen.rows.length) { const rs = parts.map(rowOf), pos = fit(rs); if (pos) return { rows: rs, pos }; }
+    return { rows: chosen.rows, pos: chosen.pos };
+  }
+  const seq = big.concat(small);
+  const cuts = (start, left) => { if (left === 1) return [[seq.slice(start)]]; const out = [];
+    for (let i = start + 1; i <= seq.length - left + 1; i++) if (seq[i] !== seq[i - 1]) for (const rest of cuts(i, left - 1)) out.push([seq.slice(start, i), ...rest]);
+    return out; };
+  let best = null;
+  for (let k = 1; k <= seq.length && !best; k++) for (const parts of cuts(0, k)) for (let c = pawns.length ? 1 : 0; c <= pawns.length; c++) {
+    const n = k + c, m = seq.length / k, dev = parts.reduce((v, q) => v + (q.length - m) ** 2, 0), up = parts.map(q => q.length).join();
+    if (best && (n > best.n || (n === best.n && (dev > best.dev + 1e-9 || (Math.abs(dev - best.dev) <= 1e-9 && up >= best.up))))) continue;
+    const rs = parts.concat(c ? balanced(pawns, c) : []).map(rowOf), pos = fit(rs);
+    if (pos) best = { n, dev, up, rows: rs, pos };
+  }
+  return best ? { rows: best.rows, pos: best.pos } : null;
+}
+
 // 持ち駒 {種類: 枚数} → [[駒の種類, 傾き (ラジアン), 駒尻の辺の中点の位置 [x, y]] …]。位置は駒台の左下の角から (厘)。
-// 決まりは make_kifu_html.py の hand_layout と同じ。
+// 決まりは make_kifu_html.py の hand_layout と同じ。ただし、大駒と小駒の段の分け方は bigSmallRows の決まりを先に使う。
 const LAYOUT = new Map();
 function handLayout(hand) {
   const key = HAND_ORDER.map(t => hand[t] || 0).join(",");
@@ -460,8 +497,9 @@ function handLayout(hand) {
   for (let a = others.length ? 1 : 0; a <= others.length; a++)
     for (let b = pawns.length ? 1 : 0; b <= pawns.length; b++) if (a + b) cands.push([a + b, a, b]);
   cands.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2]);
+  const pre = bigSmallRows(hand, sepMin, centered);              // 大駒と小駒の段の分け方 (使わないときは null)
   let chosen = null, forced = null, rows = [], pos = [];
-  for (const [total, a, b] of cands) {
+  for (const [total, a, b] of pre ? [] : cands) {
     if (chosen && total > chosen.total) break;
     const rs = (a ? balanced(others, a) : []).concat(b ? balanced(pawns, b) : []).map(rowOf);
     const widest = Math.max(...rs.map(r => r.width));
@@ -471,7 +509,8 @@ function handLayout(hand) {
       if (!chosen || total < chosen.total || (total === chosen.total && widest < chosen.widest))
         chosen = { total, widest, rows: rs, pos: res.pos };
   }
-  if (chosen) {
+  if (pre) { rows = pre.rows; pos = pre.pos; }
+  else if (chosen) {
     rows = chosen.rows; pos = chosen.pos;
     const parts = rows.flatMap(r => splitMixed(r.types));
     if (parts.length > rows.length) {                              // 3 種類以上・5 枚以上の段を分ける (入るときだけ)
