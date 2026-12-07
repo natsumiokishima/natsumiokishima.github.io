@@ -54,6 +54,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 .row .bt { position: static; height: 76px; font-size: 28px; margin-left: -2px; }
 .row .bt:first-child, .row .lab + .bt { margin-left: 0; }
 .row .bt.sel { background: var(--acc); border-color: var(--acc); color: #FFFFFF; }
+.row .bt.sel:disabled { background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); }   /* 押せないあいだは、選んでいるほうも淡い色 */
 .lab { font-weight: bold; font-size: 30px; width: 6.6em; white-space: nowrap; }
 .inp { box-sizing: border-box; height: 64px; border: 2px solid var(--ink); border-radius: 0; background: #FFFFFF; color: var(--ink); font-weight: bold; font-size: 30px; text-align: right; padding: 0 10px; margin: 0; }
 .inp:focus { outline: 2px solid var(--acc); outline-offset: 0; }
@@ -167,7 +168,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 <div class="row" style="margin-top:30px"><div class="lab">1手</div><input id="s-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="s-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
 <div class="row" style="margin-top:18px"><div class="lab">勝率換算係数</div><input id="s-coef" class="inp" style="width:104px" inputmode="numeric" maxlength="4"></div>
 <div class="row" style="margin-top:18px"><div class="lab">対局数</div><input id="s-count" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">局</span></div>
-<div class="row" style="margin-top:18px"><div class="lab">先後</div><button id="s-fix" class="bt" type="button" style="width:220px">固定</button><button id="s-swap" class="bt" type="button" style="width:220px">入れ替え</button></div>
+<div class="row" style="margin-top:18px"><div class="lab">先後</div><button id="s-fix" class="bt" type="button" style="width:220px">固定</button><button id="s-swap" class="bt" type="button" style="width:220px">交互</button></div>
 <div class="row" style="margin-top:36px;justify-content:center"><button id="s-ok" class="bt" type="button" style="width:220px">OK</button><div style="width:24px"></div><button id="s-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
 </div>
 </div>
@@ -1336,6 +1337,8 @@ function main() {
       b.disabled = !enabled(id); b.classList.toggle("on", id === job && !modal); b.classList.toggle("hold", id === job && !!modal); }
     el("i-play").style.display = job === "b-play" ? "none" : ""; el("i-stop").style.display = job === "b-play" ? "" : "none";
     el("ed-ok").disabled = !ED.ok(); el("s-ok").disabled = !settingsValid();
+    const multi = (intOf(sv("s-count"), 1, 20) || 0) >= 2;            // 先後 (固定・交互) は、対局数が 2 局以上のときだけ選べる
+    el("s-fix").disabled = !multi; el("s-swap").disabled = !multi;
   };
   const painted = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } };
     requestAnimationFrame(() => requestAnimationFrame(f)); setTimeout(f, 200); });
@@ -1482,6 +1485,8 @@ function main() {
   //   盤や駒台の駒を押すと選び、別の升・駒台・駒箱のその駒の列を押すと、そこへ移す (駒箱なら戻す)。選んでいる駒は、升の四隅のかぎ形の線で囲む。
   //   駒を選んでいるあいだは、置ける先・選べる先以外を少し暗くする。1 枚置く・移す・戻すと、選択を外して元の明るさに戻す。
   //   OK は、先手と後手の玉が両方とも盤にあり、二歩・行き所のない駒が無く、手番でない側の玉に王手がかかっていないときに押せる。駒箱に残った駒は使わない。
+  const sv = id => el(id).value.trim();
+  const intOf = (t, lo, hi) => /^[0-9]+$/.test(t) && Number(t) >= lo && Number(t) <= hi ? Number(t) : null;
   const ED = (() => {
     const T = ["king", "hisha", "kaku", "kin", "gin", "kei", "kyo", "fu"];
     const P = L.panel, RIM = 14, TOP = 8, PILL = [44, 26], BOTTOM = 8;
@@ -1610,8 +1615,7 @@ function main() {
   })();
 
   // ---- 対局の条件 (「対局」を押すと出す)。OK で、盤に出ている局面から対局を始める。
-  const sv = id => el(id).value.trim();
-  const intOf = (t, lo, hi) => /^[0-9]+$/.test(t) && Number(t) >= lo && Number(t) <= hi ? Number(t) : null;
+  //   先後: 「固定」はどの局も同じ先後、「交互」は 1 局ごとに先後を入れ替える。対局数が 1 局のときは押せない (淡い色)。
   function settingsValid() {
     const m = intOf(sv("s-min"), 0, 99), s = intOf(sv("s-sec"), 0, 59), c = intOf(sv("s-coef"), 1, 9999), k = intOf(sv("s-count"), 1, 20);
     return m !== null && s !== null && c !== null && k !== null && m * 60 + s >= 1;
@@ -1634,7 +1638,7 @@ function main() {
   //   2 つのエンジンは、同じ局面を同時に考える。手番の側は「go btime 0 wtime 0 byoyomi (1 手の時間)」で指す。手番でない側は「go infinite」で読み、
   //   手番の側が指したら「stop」で止める。どちらの候補手 (MultiPV 3) も、その局面の記録に残す。
   //   終局: 投了 (bestmove resign)、入玉勝ち (bestmove win)、千日手 (同じ局面が 4 回)、連続王手の千日手 (王手をかけ続けた側の負け。KIF では手番の側から見た 反則勝ち／反則負け)、中断。
-  let inst = [null, null];                                          // 第 1 局の先手・後手のエンジン (入れ替えのときは局ごとに先後を入れ替える)
+  let inst = [null, null];                                          // 第 1 局の先手・後手のエンジン (交互のときは局ごとに先後を入れ替える)
   let clock = null;
   async function ensureEngines() {
     const want = [cfg.b, cfg.w];
