@@ -169,6 +169,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 <button id="a-play" class="bt act" type="button">対局</button>
 <button id="a-stop" class="bt act" type="button">中断</button>
 <button id="a-out" class="bt act" type="button">棋譜出力</button>
+<img id="logo" class="ui" src="images/engine-taikyoku-island-logo-transparent.png" alt="エンジン対局アイランド 沖島なつみ 目隠し詰将棋 @Shogisland" hidden>
 <div id="side-w" class="blk"></div>
 <div id="side-b" class="blk"></div>
 <svg id="mv-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"></svg>
@@ -205,6 +206,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 <div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">1手</div><input id="s-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="s-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
 <div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">対局数</div><input id="s-count" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">局</span></div>
 <div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">先後</div><button id="s-fix" class="bt" type="button" style="width:220px">固定</button><button id="s-swap" class="bt" type="button" style="width:220px">交互</button></div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">棋譜出力</div><button id="o-zip" class="bt" type="button" style="width:380px">個別棋譜の ZIP 格納形式</button><button id="o-kifu" class="bt" type="button" style="width:440px">Lishogi 研究取込用 KIFU 形式</button></div>
 <div class="row gap"><div class="head" style="width:260px">局後詰み探索</div><button id="t-off" class="bt" type="button" style="width:220px">しない</button><button id="t-on" class="bt" type="button" style="width:220px">する</button></div>
 <div class="row it sub"><div style="width:80px"></div><div class="lab" style="width:180px">範囲</div><button id="t-auto" class="bt" type="button" style="width:220px">おまかせ</button><button id="t-found" class="bt" type="button" style="width:220px">詰み発見の</button><div style="width:14px"></div><input id="t-back" class="inp" style="width:90px" inputmode="numeric" maxlength="3"><span id="u-back" class="unit">手前から</span></div>
 <div class="row it sub"><div style="width:80px"></div><div class="lab" style="width:180px">1局面</div><input id="t-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="t-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
@@ -1571,6 +1573,34 @@ function readGames(text) {
   });
 }
 
+// ---------------------------------------------------------------- zip (圧縮しない「格納」形式。ファイル名は UTF-8 の印 (汎用フラグのビット 11) を付ける)
+//   PKWARE の APPNOTE.TXT の local file header・central directory・end of central directory record の並び。外部のライブラリーは使わない。
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files, date) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1), dosDate = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true); h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true);
+    h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(h.buffer, name, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true); c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true);
+    c.setUint16(28, name.length, true); c.setUint16(30, 0, true); c.setUint16(32, 0, true); c.setUint16(34, 0, true); c.setUint16(36, 0, true); c.setUint32(38, 0, true); c.setUint32(42, offset, true);
+    central.push(c.buffer, name);
+    offset += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((a, x) => a + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(4, 0, true); e.setUint16(6, 0, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true); e.setUint32(16, offset, true); e.setUint16(20, 0, true);
+  return new Blob([...parts, ...central, e.buffer], { type: "application/zip" });
+}
+
 // ---------------------------------------------------------------- ページ
 const SECONDS = [0.5, 1, 1.5, 2, 3, 5, 10];   // 自動再生の 1 手あたりの秒数の選択肢 (shogi/board と同じ)
 const HAND_LETTER = { hisha: "R", kaku: "B", kin: "G", gin: "S", kei: "N", kyo: "L", fu: "P" };
@@ -1589,6 +1619,9 @@ function main() {
   NAV.forEach((id, i) => { put(el(id), L.nav[i]); el(id).style.fontSize = Math.round(L.BH * 0.5) + "px"; });
   ACT.forEach((id, i) => { put(el(id), L.act[i]); el(id).style.fontSize = Math.round(L.BH * 0.42) + "px"; });
   put(el("side-w"), L.blk.w); put(el("side-b"), L.blk.b);
+  // ロゴ: shogi/mboard と同じ大きさ・同じ高さ (絵の部分が 951 × 314、上端 161)。横は、盤の右から画面の右の余白までの真ん中。
+  { const s = 951 / (2051 - 73), right = L.board[0] + L.board[2] + 12, vl = (right + (L.W - L.M)) / 2 - 951 / 2;
+    put(el("logo"), [vl - 73 * s, 161 - 38 * s, 2120 * s, 742 * s]); }
   put(el("paste"), L.board);
   // 手順の一覧 (局面・手順を選ぶ画面)。右の領域の上から、下のボタンの段の上まで。戻る・次へ・キャンセルは、下のボタンの段にそろえる。
   const actY = L.act[0][1], pickRect = [L.panel[0], L.panel[1], L.panel[2], actY - 20 - L.panel[1]];
@@ -1617,13 +1650,14 @@ function main() {
 
   // ---- 対局条件 (ルールと、開始局面・開始手順)。開始局面だけを決めたときは spec が空。
   //   kind: "局面" (開始局面指定) / "手順" (開始手順指定)、teai: 手合 (平手・駒落 7 種)、how: 標準 / 盤面編集 / 棋譜から指定 / 手動指定
-  const cfg = { kind: "局面", teai: "平手", how: "標準", b: ENGINE_NAMES[0], w: ENGINE_NAMES[1], coefB: 600, coefW: 600, min: 0, sec: 1, count: 1, swap: false,
+  const cfg = { kind: "局面", teai: "平手", how: "標準", b: ENGINE_NAMES[0], w: ENGINE_NAMES[1], coefB: 600, coefW: 600, min: 0, sec: 1, count: 1, swap: false, out: "zip",
                 tsumi: false, tsAuto: true, tsBack: 0, tsMin: 0, tsSec: 10, muda: false, start: STARTPOS, spec: [] };
   const cfgKey = () => JSON.stringify(cfg);
 
   // ---- 状態
   let games = [newRecord(STARTPOS, { b: cfg.b, w: cfg.w })];       // 見ている局の一覧
   let gi = 0, n = 0;                                                // 見ている局と、その局面
+  let settled = false;                                              // 対局条件を一度でも「OK」で決めたか (決めるまでは「対局」を押せず、右にロゴ)
   let fromSeries = false;                                           // 見ている局の一覧が、このページで指した対局か (棋譜出力できるか)
   // series: 指している (指した) 対局 { cfg (始めたときの対局条件), key, games, planned, startedAt, g (いまの局), phase ("play" | "tsumi"),
   //          tsumiAt (詰み探索の次の局面), playing, abort, interrupted (中断して、再開できる) }
@@ -1660,7 +1694,8 @@ function main() {
     if (id === "g-next") return gnavOK() && gi < games.length - 1;
     if (NAV.includes(id)) return mode !== "edit" && rec().moves.length > 0;
     if (mode) return false;                                         // 選ぶ画面・盤面編集のあいだ、下の 4 つは押せない (OK・キャンセルで終える)
-    if (id === "a-joken" || id === "a-play") return true;
+    if (id === "a-joken") return true;
+    if (id === "a-play") return settled || resumable();               // 開いてから対局条件を「OK」で決めるまでは押せない
     if (id === "a-stop") return false;
     if (id === "a-out") return fromSeries;
     return false;
@@ -1756,14 +1791,17 @@ function main() {
     el("g-prev").hidden = !(games.length > 1 && !(series && series.playing)); el("g-next").hidden = el("g-prev").hidden;   // ◀ ▶ は、対局をしていないときに局が 2 つ以上あれば出す
   }
   function show() {
-    if (mode === "edit") { ED.paint(); return; }
+    if (mode === "edit") { el("logo").hidden = true; ED.paint(); return; }   // 盤面編集のあいだは、右の領域に駒箱
     const r = rec(); n = Math.min(Math.max(n, 0), r.moves.length);
     banno = bannoOf(r);
     draw(posAt(r, n), banno);
     el("cap").textContent = caption();
     const picking = mode === "pick" || mode === "tejun";
     el("pick").hidden = !picking; el("pick-btns").hidden = !picking;
-    el("side-w").hidden = picking; el("side-b").hidden = picking;
+    // 開いてから対局条件を決めるまで (記録のある棋譜も開いていないあいだ) は、☗・☖ の枠の代わりにロゴ (shogi/mboard と同じ)。
+    // 対局条件が決まったら、対局者の名前の入った枠にする (グラフ・候補手は対局を始めるまで空)。
+    const logo = !picking && !settled && !(series && series.playing) && !fromSeries && !games.some(g => g.analysis.some(Boolean));
+    el("side-w").hidden = picking || logo; el("side-b").hidden = picking || logo; el("logo").hidden = !logo;
     if (picking) pickList(); else panel();
     marks();
     gameLine(); paint();
@@ -1831,7 +1869,7 @@ function main() {
   el("a-joken").onclick = async () => { if (!enabled("a-joken")) return; stopPlay(); await begin("a-joken");
     saved = { games, gi, n, fromSeries };
     W = { kind: cfg.kind, teai: cfg.teai, how: cfg.how, start: cfg.start, spec: cfg.spec, view: null, work: null,
-          rule: { b: cfg.b, w: cfg.w, swap: cfg.swap, tsumi: cfg.tsumi, tsAuto: cfg.tsAuto, muda: cfg.muda } };
+          rule: { b: cfg.b, w: cfg.w, swap: cfg.swap, out: cfg.out, tsumi: cfg.tsumi, tsAuto: cfg.tsAuto, muda: cfg.muda } };
     if (cfg.how === "手動指定") { const r = newRecord(cfg.start, { b: "", w: "" }); r.moves = cfg.spec.slice(); r.times = r.moves.map(() => 0); W.work = { teai: cfg.teai, rec: r, n: r.moves.length }; }
     el("s-min").value = pad(cfg.min, 2); el("s-sec").value = pad(cfg.sec, 2); el("s-coefb").value = String(cfg.coefB); el("s-coefw").value = String(cfg.coefW);
     el("s-count").value = String(cfg.count); el("t-back").value = String(cfg.tsBack); el("t-min").value = pad(cfg.tsMin, 2); el("t-sec").value = pad(cfg.tsSec, 2);
@@ -2101,6 +2139,8 @@ function main() {
     for (const b of document.querySelectorAll("#pop-set .eng")) b.classList.toggle("sel", tmp[b.dataset.side] === b.dataset.eng);
     const multi = (intOf(sv("s-count"), 1, 20) || 0) >= 2;
     el("s-fix").disabled = !multi; el("s-swap").disabled = !multi;
+    el("o-zip").disabled = !multi; el("o-kifu").disabled = !multi;              // 棋譜出力の形式も、対局数が 2 局以上のときだけ選べる
+    el("o-zip").classList.toggle("sel", tmp.out === "zip"); el("o-kifu").classList.toggle("sel", tmp.out === "kifu");
     el("s-fix").classList.toggle("sel", !tmp.swap); el("s-swap").classList.toggle("sel", tmp.swap);
     el("t-off").classList.toggle("sel", !tmp.tsumi); el("t-on").classList.toggle("sel", tmp.tsumi);
     for (const id of ["t-auto", "t-found", "t-min", "t-sec", "u-off", "u-on"]) el(id).disabled = !tmp.tsumi;
@@ -2113,6 +2153,7 @@ function main() {
   }
   for (const b of document.querySelectorAll("#pop-set .eng")) b.onclick = () => { tmp[b.dataset.side] = b.dataset.eng; paintSet(); };
   const tog = (id, k, v) => { el(id).onclick = () => { tmp[k] = v; paintSet(); }; };
+  tog("o-zip", "out", "zip"); tog("o-kifu", "out", "kifu");
   tog("s-fix", "swap", false); tog("s-swap", "swap", true); tog("t-off", "tsumi", false); tog("t-on", "tsumi", true);
   tog("t-auto", "tsAuto", true); tog("t-found", "tsAuto", false); tog("u-off", "muda", false); tog("u-on", "muda", true);
   for (const id of ["s-min", "s-sec", "s-coefb", "s-coefw", "s-count", "t-back", "t-min", "t-sec"]) el(id).oninput = paintSet;
@@ -2121,15 +2162,17 @@ function main() {
   // ② ルールの「OK」: ① 開始とルールを、まとめて対局条件にする
   el("s-ok").onclick = () => { if (!settingsValid()) return; const before = cfgKey(), same = cfg.start === W.start && JSON.stringify(cfg.spec) === JSON.stringify(W.spec);
     Object.assign(cfg, { kind: W.kind, teai: W.teai, how: W.how, start: W.start, spec: W.spec.slice(),
-      b: tmp.b, w: tmp.w, swap: tmp.swap, tsumi: tmp.tsumi, tsAuto: tmp.tsAuto, muda: tmp.muda,
+      b: tmp.b, w: tmp.w, swap: tmp.swap, out: tmp.out, tsumi: tmp.tsumi, tsAuto: tmp.tsAuto, muda: tmp.muda,
       min: Number(sv("s-min")), sec: Number(sv("s-sec")), coefB: Number(sv("s-coefb")), coefW: Number(sv("s-coefw")), count: Number(sv("s-count")) });
     if (cfg.tsumi) { cfg.tsMin = Number(sv("t-min")); cfg.tsSec = Number(sv("t-sec")); if (!cfg.tsAuto) cfg.tsBack = Number(sv("t-back")); }
     decided(before);
     // 画面: 棋譜から選んだ・盤で指した局面は、そのまま見せる。開始局面が変わったら、その局面を出す。変わらなければ、前に見ていた局のまま。
-    if (W.view) { games = W.view.games; gi = W.view.gi; n = W.view.n; fromSeries = false; }
-    else if (!same) { games = [newRecord(cfg.start, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = false; }
+    // 枠の名前は、決めた対局者 (棋譜から選んだときは、その棋譜の対局者)。
+    if (W.view) { games = W.view.games; gi = W.view.gi; n = W.view.n; fromSeries = false;
+      if (W.work && games[gi] === W.work.rec) W.work.rec.names = { b: cfg.b, w: cfg.w }; }
+    else if (!same || !saved.fromSeries) { games = [newRecord(cfg.start, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = false; }
     else { games = saved.games; gi = saved.gi; n = saved.n; fromSeries = saved.fromSeries; }
-    closeWizard(); };
+    settled = true; closeWizard(); };
 
   // ---- 対局
   //   2 つのエンジンは、同じ局面を同時に考える。手番の側は「go btime 0 wtime 0 byoyomi (1 手の時間)」で指す。手番でない側は「go infinite」で読み、
@@ -2270,12 +2313,20 @@ function main() {
     paint(); };
 
   // ---- 棋譜出力: YYYYMMDD_hhmmss_<第 1 局の先手>-<第 1 局の後手>.kifu。2 局以上は、全局を 1 つのファイルにして、名前の最後に _NN局 を付ける。
+  // ---- 棋譜出力。ファイル名は、日付・時刻 (・局の番号) をハイフンでつないだ ID、_、対局者をハイフンでつないだもの。
+  //   1 局: YYYYMMDD-hhmmss_<先手>-<後手>.kifu
+  //   2 局以上 (② ルールの「棋譜出力」):
+  //     個別棋譜の ZIP 格納形式: YYYYMMDD-hhmmss-01_<その局の先手>-<その局の後手>.kifu … を、YYYYMMDD-hhmmss_<第 1 局の先手>-<第 1 局の後手>.zip にまとめる
+  //     Lishogi 研究取込用 KIFU 形式: 全局を 1 つにして YYYYMMDD-hhmmss_<第 1 局の先手>-<第 1 局の後手>_NN局.kifu
+  const download = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   el("a-out").onclick = run("a-out", () => { if (!fromSeries || !series) return;
-    const d = series.startedAt, g0 = games[0];
-    const name = d.getFullYear() + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2) + "_" + pad(d.getHours(), 2) + pad(d.getMinutes(), 2) + pad(d.getSeconds(), 2)
-      + "_" + g0.names.b + "-" + g0.names.w + (games.length > 1 ? "_" + pad(games.length, 2) + "局" : "") + ".kifu";
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([kifText(games)], { type: "text/plain;charset=utf-8" })); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
+    const d = series.startedAt, id = d.getFullYear() + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2) + "-" + pad(d.getHours(), 2) + pad(d.getMinutes(), 2) + pad(d.getSeconds(), 2);
+    const who = r => r.names.b + "-" + r.names.w, enc = new TextEncoder();
+    if (series.cfg.count < 2) { download(new Blob([kifGame(games[0])], { type: "text/plain;charset=utf-8" }), id + "_" + who(games[0]) + ".kifu"); return; }
+    if (series.cfg.out === "kifu") { download(new Blob([kifText(games)], { type: "text/plain;charset=utf-8" }), id + "_" + who(games[0]) + "_" + pad(games.length, 2) + "局.kifu"); return; }
+    const files = games.map((r, k) => ({ name: id + "-" + pad(k + 1, 2) + "_" + who(r) + ".kifu", data: enc.encode(kifGame(r)) }));
+    download(zipStore(files, d), id + "_" + who(games[0]) + ".zip"); });
 
   show();
 }
