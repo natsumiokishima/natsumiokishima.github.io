@@ -52,13 +52,22 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 .pop { position: absolute; z-index: 5; box-sizing: border-box; background: #FFFDF9; border: 2px solid #B9AFA3; box-shadow: 0 10px 36px rgba(42, 27, 18, 0.28); padding: 28px 32px; }
 .row { display: flex; align-items: center; }
 .row .bt { position: static; height: 76px; font-size: 28px; margin-left: -2px; }
-.row .bt:first-child, .row .lab + .bt { margin-left: 0; }
+.row .bt:first-child, .row .lab + .bt, .row .head + .bt { margin-left: 0; }
 .row .bt.sel { background: var(--acc); border-color: var(--acc); color: #FFFFFF; }
 .row .bt.sel:disabled { background: #F1ECE5; border-color: #D5CEC5; color: var(--pale); }   /* 押せないあいだは、選んでいるほうも淡い色 */
 .lab { font-weight: bold; font-size: 30px; width: 6.6em; white-space: nowrap; }
 .inp { box-sizing: border-box; height: 64px; border: 2px solid var(--ink); border-radius: 0; background: #FFFFFF; color: var(--ink); font-weight: bold; font-size: 30px; text-align: right; padding: 0 10px; margin: 0; }
 .inp:focus { outline: 2px solid var(--acc); outline-offset: 0; }
 .unit { font-weight: bold; font-size: 30px; padding: 0 14px 0 8px; }
+.inp:disabled { border-color: #D5CEC5; color: var(--pale); background: #F1ECE5; }
+
+/* ルール: 段落 (対局者・形式・局後詰み探索) の見出しと、その下に字下げした項目。局後詰み探索の項目は、もう一段字下げ。 */
+#pop-set { padding: 22px 36px 26px; }
+#pop-set .head { font-weight: bold; font-size: 36px; line-height: 1; white-space: nowrap; }
+#pop-set .gap { margin-top: 34px; }
+#pop-set .it { margin-top: 10px; }
+#pop-set .row .bt { height: 64px; }
+#pop-set .dim .lab, #pop-set .dim .unit, #pop-set .unit.dim { color: var(--pale); }
 
 /* 棋譜取込の札 (盤にぴったり重ねる) */
 #paste { position: absolute; z-index: 4; box-sizing: border-box; background: #FFFDF9; border: 2px solid #B9AFA3; padding: 18px; display: flex; flex-direction: column; }
@@ -68,6 +77,16 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 #kifu:focus { outline: none; }
 #paste-notice { flex: 0 0 56px; display: flex; align-items: center; font-weight: bold; font-size: 22px; overflow: hidden; }
 #paste .row { justify-content: space-between; }
+
+/* 手順の一覧 (局面・手順を選ぶ画面) */
+#pick { padding: 10px 0; }
+#pick .hd { padding: 0 16px; }
+#pick-list { display: grid; grid-auto-flow: column; grid-template-columns: 1fr 1fr; padding: 0 8px; }
+#pick-list .pr { display: grid; grid-template-columns: 2.6em 1fr; column-gap: 0.5em; align-items: center; padding: 0 8px; font-weight: bold; font-size: 28px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+#pick-list .pr .no { text-align: right; }
+#pick-list .pr.cur { background: var(--acc); color: #FFFFFF; }
+#pick-btns .bt { width: 220px; }
+#mv-mark { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; z-index: 3; pointer-events: none; }
 
 /* 盤面編集の駒箱 */
 .kbp { position: absolute; z-index: 2; box-sizing: border-box; }
@@ -136,12 +155,15 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 <button id="b-next" class="bt nav" type="button" aria-label="1 手進む"><svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7"/></svg></button>
 <button id="b-last" class="bt nav" type="button" aria-label="最後の局面へ"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7"/></svg></button>
 <button id="b-sec" class="bt nav" type="button" aria-label="自動再生の 1 手あたりの秒数 (押すたびに切り替わる)"><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="7.5"/><path d="M12 14V10M10 3h4M12 3v3.5"/></svg><span id="sec-num"></span></button>
-<button id="a-start" class="bt act" type="button">開始局面</button>
+<button id="a-joken" class="bt act" type="button">対局条件</button>
 <button id="a-play" class="bt act" type="button">対局</button>
 <button id="a-stop" class="bt act" type="button">中断</button>
 <button id="a-out" class="bt act" type="button">棋譜出力</button>
 <div id="side-w" class="blk"></div>
 <div id="side-b" class="blk"></div>
+<svg id="mv-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"></svg>
+<div id="pick" class="blk" hidden><div class="hd">手順</div><div id="pick-list"></div></div>
+<div id="pick-btns" class="ui row" hidden><button id="pick-ok" class="bt" type="button">OK</button><div style="width:24px"></div><button id="pick-cancel" class="bt" type="button">キャンセル</button></div>
 <svg id="ed-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" style="display:none"></svg>
 <div id="ed-turn" class="ui row" hidden><button id="ed-tb" class="bt" type="button">☗先手番</button><button id="ed-tw" class="bt" type="button">☖後手番</button></div>
 <div id="ed-btns" class="ui row" hidden><button id="ed-ok" class="bt" type="button">OK</button><div style="width:24px"></div><button id="ed-cancel" class="bt" type="button">キャンセル</button></div>
@@ -155,21 +177,35 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000000; overflow
 <div id="pop-menu" class="pop" hidden>
 <div class="row"><button class="bt hc" type="button" style="width:152px" data-hc="平手">平手</button></div>
 <div class="row" style="margin-top:20px"><button class="bt hc" type="button" style="width:152px" data-hc="六枚落">六枚落</button><button class="bt hc" type="button" style="width:152px" data-hc="四枚落">四枚落</button><button class="bt hc" type="button" style="width:152px" data-hc="二枚落">二枚落</button><button class="bt hc" type="button" style="width:152px" data-hc="飛香落">飛香落</button><button class="bt hc" type="button" style="width:152px" data-hc="飛落">飛落</button><button class="bt hc" type="button" style="width:152px" data-hc="角落">角落</button><button class="bt hc" type="button" style="width:152px" data-hc="香落">香落</button></div>
-<div class="row" style="margin-top:20px"><button id="m-kifu" class="bt" type="button" style="width:228px">棋譜取込</button><button id="m-edit" class="bt" type="button" style="width:228px">盤面編集</button></div>
+<div class="row" style="margin-top:20px"><button id="m-edit" class="bt" type="button" style="width:228px">盤面編集</button><button id="m-kifu" class="bt" type="button" style="width:228px">棋譜から指定</button></div>
 <div class="row" style="margin-top:36px;justify-content:center"><button id="m-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
 </div>
 <div id="pop-keep" class="pop" hidden>
 <div class="row"><button id="k-keep" class="bt" type="button" style="width:220px">このまま</button><button id="k-clear" class="bt" type="button" style="width:220px">クリア</button></div>
 <div class="row" style="margin-top:36px;justify-content:center"><button id="k-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
 </div>
+<div id="pop-joken" class="pop" hidden>
+<div class="row"><button id="j-rule" class="bt" type="button" style="width:300px">ルール</button></div>
+<div class="row" style="margin-top:20px"><button id="j-kyokumen" class="bt" type="button" style="width:300px">開始局面指定</button><button id="j-tejun" class="bt" type="button" style="width:300px">開始手順指定</button></div>
+<div class="row" style="margin-top:36px;justify-content:center"><button id="j-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
+</div>
 <div id="pop-set" class="pop" hidden>
-<div class="row"><div class="lab">☗先手</div><button class="bt eng" type="button" style="width:330px" data-side="b" data-eng="つようら王11mini">つようら王11mini</button><button class="bt eng" type="button" style="width:330px" data-side="b" data-eng="つようら王11micro">つようら王11micro</button></div>
-<div class="row" style="margin-top:18px"><div class="lab">☖後手</div><button class="bt eng" type="button" style="width:330px" data-side="w" data-eng="つようら王11mini">つようら王11mini</button><button class="bt eng" type="button" style="width:330px" data-side="w" data-eng="つようら王11micro">つようら王11micro</button></div>
-<div class="row" style="margin-top:30px"><div class="lab">1手</div><input id="s-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="s-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
-<div class="row" style="margin-top:18px"><div class="lab">勝率換算係数</div><input id="s-coef" class="inp" style="width:104px" inputmode="numeric" maxlength="4"></div>
-<div class="row" style="margin-top:18px"><div class="lab">対局数</div><input id="s-count" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">局</span></div>
-<div class="row" style="margin-top:18px"><div class="lab">先後</div><button id="s-fix" class="bt" type="button" style="width:220px">固定</button><button id="s-swap" class="bt" type="button" style="width:220px">交互</button></div>
-<div class="row" style="margin-top:36px;justify-content:center"><button id="s-ok" class="bt" type="button" style="width:220px">OK</button><div style="width:24px"></div><button id="s-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
+<div class="head">対局者</div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">☗先手</div><button class="bt eng" type="button" style="width:330px" data-side="b" data-eng="つようら王11mini">つようら王11mini</button><button class="bt eng" type="button" style="width:330px" data-side="b" data-eng="つようら王11micro">つようら王11micro</button><div style="width:36px"></div><span class="unit" style="padding-left:0">勝率換算係数</span><input id="s-coefb" class="inp" style="width:104px" inputmode="numeric" maxlength="4"></div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">☖後手</div><button class="bt eng" type="button" style="width:330px" data-side="w" data-eng="つようら王11mini">つようら王11mini</button><button class="bt eng" type="button" style="width:330px" data-side="w" data-eng="つようら王11micro">つようら王11micro</button><div style="width:36px"></div><span class="unit" style="padding-left:0">勝率換算係数</span><input id="s-coefw" class="inp" style="width:104px" inputmode="numeric" maxlength="4"></div>
+<div class="head gap">形式</div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">1手</div><input id="s-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="s-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">対局数</div><input id="s-count" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">局</span></div>
+<div class="row it"><div style="width:40px"></div><div class="lab" style="width:220px">先後</div><button id="s-fix" class="bt" type="button" style="width:220px">固定</button><button id="s-swap" class="bt" type="button" style="width:220px">交互</button></div>
+<div class="row gap"><div class="head" style="width:260px">局後詰み探索</div><button id="t-off" class="bt" type="button" style="width:220px">しない</button><button id="t-on" class="bt" type="button" style="width:220px">する</button></div>
+<div class="row it sub"><div style="width:80px"></div><div class="lab" style="width:180px">範囲</div><button id="t-auto" class="bt" type="button" style="width:220px">おまかせ</button><button id="t-found" class="bt" type="button" style="width:220px">詰み発見の</button><div style="width:14px"></div><input id="t-back" class="inp" style="width:90px" inputmode="numeric" maxlength="3"><span id="u-back" class="unit">手前から</span></div>
+<div class="row it sub"><div style="width:80px"></div><div class="lab" style="width:180px">1局面</div><input id="t-min" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">分</span><input id="t-sec" class="inp" style="width:72px" inputmode="numeric" maxlength="2"><span class="unit">秒</span></div>
+<div class="row it sub"><div style="width:80px"></div><div class="lab" style="width:180px">無駄合除去</div><button id="u-off" class="bt" type="button" style="width:220px">しない</button><button id="u-on" class="bt" type="button" style="width:220px">する</button></div>
+<div class="row gap" style="justify-content:center"><button id="s-ok" class="bt" type="button" style="width:220px">OK</button><div style="width:24px"></div><button id="s-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
+</div>
+<div id="pop-promote" class="pop" hidden>
+<div class="row"><button id="p-yes" class="bt" type="button" style="width:220px">成</button><button id="p-no" class="bt" type="button" style="width:220px">不成</button></div>
+<div class="row" style="margin-top:36px;justify-content:center"><button id="p-cancel" class="bt" type="button" style="width:220px">キャンセル</button></div>
 </div>
 </div>
 <script>
@@ -1033,37 +1069,94 @@ function ki2Line(pos, prev, line) {
   return out;
 }
 
-// ---------------------------------------------------------------- 王手の判定 (shogi/mboard の将棋の決まりを写したもの。連続王手の千日手の判定に使う)
+// ---------------------------------------------------------------- 将棋の決まり (shogi/mboard の将棋の決まりを写したもの。王手の判定、合法手 (開始手順の入力)、無駄合の判定に使う)
+//   局面は { board[9][9], hands, turn }、手は USI の文字列。
 const TS = (() => {
-  const STEP = { K: [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]], G: [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]], S: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],
-                 N: [[-2,-1],[-2,1]], P: [[-1,0]], L: [], B: [], R: [] };
-  const DIAG = [[-1,-1],[-1,1],[1,-1],[1,1]], ORTH = [[-1,0],[1,0],[0,-1],[0,1]];
-  function vectors(p) {
-    if (p.p) return p.t === "R" ? [DIAG, ORTH] : p.t === "B" ? [ORTH, DIAG] : [STEP.G, []];
-    if (p.t === "R") return [[], ORTH]; if (p.t === "B") return [[], DIAG]; if (p.t === "L") return [[], [[-1,0]]];
-    return [STEP[p.t], []];
+const STEP = { K: [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]], G: [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]], S: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],
+               N: [[-2,-1],[-2,1]], P: [[-1,0]], L: [], B: [], R: [] };
+const DIAG = [[-1,-1],[-1,1],[1,-1],[1,1]], ORTH = [[-1,0],[1,0],[0,-1],[0,1]];
+function vectors(p) {                                   // [1 升の向き, 走る向き] (先手の向き)
+  if (p.p) return p.t === "R" ? [DIAG, ORTH] : p.t === "B" ? [ORTH, DIAG] : [STEP.G, []];
+  if (p.t === "R") return [[], ORTH]; if (p.t === "B") return [[], DIAG]; if (p.t === "L") return [[], [[-1,0]]];
+  return [STEP[p.t], []];
+}
+function parse(sfen) {
+  const [b, turn, h] = sfen.trim().split(/\s+/), board = Array.from({ length: 9 }, () => Array(9).fill(null));
+  b.split("/").forEach((row, r) => { let c = 0, pr = false;
+    for (const ch of row) { if (/\d/.test(ch)) { c += Number(ch); continue; } if (ch === "+") { pr = true; continue; }
+      board[r][c++] = { s: ch === ch.toUpperCase() ? "b" : "w", t: ch.toUpperCase(), p: pr }; pr = false; } });
+  const hands = { b: {}, w: {} };
+  if (h !== "-") for (const m of h.matchAll(/(\d*)([A-Za-z])/g)) { const s = m[2] === m[2].toUpperCase() ? "b" : "w"; hands[s][m[2].toUpperCase()] = (hands[s][m[2].toUpperCase()] || 0) + Number(m[1] || 1); }
+  return { board, hands, turn };
+}
+const sqName = (r, c) => (9 - c) + "abcdefghi"[r];
+const inside = (r, c) => r >= 0 && r < 9 && c >= 0 && c < 9;
+function attacked(pos, r, c, by) {                      // 升 (r,c) に by 側の利きがあるか
+  for (let sr = 0; sr < 9; sr++) for (let sc = 0; sc < 9; sc++) {
+    const p = pos.board[sr][sc]; if (!p || p.s !== by) continue;
+    const sign = by === "b" ? 1 : -1, [steps, slides] = vectors(p);
+    for (const [a, b] of steps) if (sr + a * sign === r && sc + b * sign === c) return true;
+    for (const [a, b] of slides) { let y = sr + a * sign, x = sc + b * sign;
+      while (inside(y, x)) { if (y === r && x === c) return true; if (pos.board[y][x]) break; y += a * sign; x += b * sign; } }
   }
-  function parse(sfen) {
-    const [b, turn] = sfen.trim().split(/\s+/), board = Array.from({ length: 9 }, () => Array(9).fill(null));
-    b.split("/").forEach((row, r) => { let c = 0, pr = false;
-      for (const ch of row) { if (/\d/.test(ch)) { c += Number(ch); continue; } if (ch === "+") { pr = true; continue; }
-        board[r][c++] = { s: ch === ch.toUpperCase() ? "b" : "w", t: ch.toUpperCase(), p: pr }; pr = false; } });
-    return { board, turn };
-  }
-  const inside = (r, c) => r >= 0 && r < 9 && c >= 0 && c < 9;
-  function attacked(pos, r, c, by) {
-    for (let sr = 0; sr < 9; sr++) for (let sc = 0; sc < 9; sc++) {
-      const p = pos.board[sr][sc]; if (!p || p.s !== by) continue;
-      const sign = by === "b" ? 1 : -1, [steps, slides] = vectors(p);
-      for (const [a, b] of steps) if (sr + a * sign === r && sc + b * sign === c) return true;
-      for (const [a, b] of slides) { let y = sr + a * sign, x = sc + b * sign;
-        while (inside(y, x)) { if (y === r && x === c) return true; if (pos.board[y][x]) break; y += a * sign; x += b * sign; } }
+  return false;
+}
+function kingOf(pos, side) { for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) { const p = pos.board[r][c]; if (p && p.s === side && p.t === "K") return [r, c]; } return null; }
+function inCheck(pos, side) { const k = kingOf(pos, side); return k ? attacked(pos, k[0], k[1], side === "b" ? "w" : "b") : false; }
+function play(pos, mv) {
+  const board = pos.board.map(row => row.slice()), hands = { b: { ...pos.hands.b }, w: { ...pos.hands.w } }, s = pos.turn;
+  if (mv.drop) { hands[s][mv.drop] -= 1; board[mv.r][mv.c] = { s, t: mv.drop, p: false }; }
+  else { const p = board[mv.sr][mv.sc], cap = board[mv.r][mv.c]; board[mv.sr][mv.sc] = null;
+         if (cap) hands[s][cap.t] = (hands[s][cap.t] || 0) + 1;
+         board[mv.r][mv.c] = { s, t: p.t, p: p.p || mv.promote }; }
+  return { board, hands, turn: s === "b" ? "w" : "b" };
+}
+const usi = mv => mv.drop ? mv.drop + "*" + sqName(mv.r, mv.c) : sqName(mv.sr, mv.sc) + sqName(mv.r, mv.c) + (mv.promote ? "+" : "");
+function legal(pos) {                                   // 自玉に王手が残らない手の全部 (打ち歩詰めは、詰みの判定の側で除く)
+  const s = pos.turn, sign = s === "b" ? 1 : -1, out = [], last = s === "b" ? 0 : 8, zone = r => s === "b" ? r <= 2 : r >= 6;
+  const push = mv => { const q = play(pos, mv); if (!inCheck(q, s)) out.push(mv); };
+  const dead = (t, r) => ((t === "P" || t === "L") && r === last) || (t === "N" && (s === "b" ? r <= 1 : r >= 7));
+  for (let sr = 0; sr < 9; sr++) for (let sc = 0; sc < 9; sc++) {
+    const p = pos.board[sr][sc]; if (!p || p.s !== s) continue;
+    const [steps, slides] = vectors(p), dests = [];
+    for (const [a, b] of steps) { const r = sr + a * sign, c = sc + b * sign; if (inside(r, c) && (!pos.board[r][c] || pos.board[r][c].s !== s)) dests.push([r, c]); }
+    for (const [a, b] of slides) { let r = sr + a * sign, c = sc + b * sign;
+      while (inside(r, c)) { const q = pos.board[r][c]; if (q && q.s === s) break; dests.push([r, c]); if (q) break; r += a * sign; c += b * sign; } }
+    for (const [r, c] of dests) {
+      const can = !p.p && "PLNSBR".includes(p.t) && (zone(sr) || zone(r));
+      if (can) push({ sr, sc, r, c, promote: true });
+      if (!dead(p.p ? "G" : p.t, r)) push({ sr, sc, r, c, promote: false });
     }
-    return false;
   }
-  function kingOf(pos, side) { for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) { const p = pos.board[r][c]; if (p && p.s === side && p.t === "K") return [r, c]; } return null; }
-  function inCheck(pos, side) { const k = kingOf(pos, side); return k ? attacked(pos, k[0], k[1], side === "b" ? "w" : "b") : false; }
-  return { parse, inCheck };
+  for (const t of "RBGSNLP") { if (!(pos.hands[s][t] > 0)) continue;
+    for (let c = 0; c < 9; c++) {
+      if (t === "P" && pos.board.some(row => row[c] && row[c].s === s && row[c].t === "P" && !row[c].p)) continue;   // 二歩
+      for (let r = 0; r < 9; r++) if (!pos.board[r][c] && !dead(t, r)) push({ drop: t, r, c });
+    } }
+  return out;
+}
+// USI の手を、この探索の手の形に直す。
+function fromUsi(t) {
+  const rc = q => [q.charCodeAt(1) - 97, 9 - Number(q[0])];
+  if (t[1] === "*") { const [r, c] = rc(t.slice(2, 4)); return { drop: t[0], r, c }; }
+  const [sr, sc] = rc(t.slice(0, 2)), [r, c] = rc(t.slice(2, 4)); return { sr, sc, r, c, promote: t.endsWith("+") };
+}
+function toSfen(pos) {
+  const rows = pos.board.map(row => { let o = "", e = 0; for (const p of row) { if (!p) { e++; continue; } if (e) { o += e; e = 0; } const ch = p.s === "b" ? p.t : p.t.toLowerCase(); o += (p.p ? "+" : "") + ch; } return o + (e || ""); });
+  let h = ""; for (const s of ["b", "w"]) for (const t of "RBGSNLP") { const n = pos.hands[s][t] || 0; if (n) h += (n > 1 ? n : "") + (s === "b" ? t : t.toLowerCase()); }
+  return rows.join("/") + " " + pos.turn + " " + (h || "-") + " 1";
+}
+
+  const apply = (pos, t) => play(pos, fromUsi(t));
+  const moves = pos => legal(pos).map(usi);                                   // 合法手の全部 (USI)
+  const checks = pos => moves(pos).filter(t => { const q = apply(pos, t); return inCheck(q, q.turn); });   // 王手になる手
+  const dest = t => t.endsWith("+") ? t.slice(-3, -1) : t.slice(-2);
+  // q (玉方の手番、王手中) での応手 d が合駒 (打合・移動合) か。玉の移動と王手駒を取る手は合駒でない。
+  const isAigoma = (q, d) => { if (d[1] === "*") return true; const m = fromUsi(d); if (q.board[m.sr][m.sc].t === "K") return false; return q.board[m.r][m.c] === null; };
+  const movesTo = (pos, sq) => moves(pos).filter(t => t[1] !== "*" && dest(t) === sq);
+  // 合駒の後の局面 q で cap を指し、取った駒を攻方の持駒に加えない局面 (柿木 K1.5 規定 (2)「取った駒を使わずに」)。
+  const captureWithoutUsing = (q, cap, sq) => { const m = fromUsi(cap), t = q.board[m.r][m.c].t, nxt = play(q, m); nxt.hands[q.turn][t] -= 1; return nxt; };
+  return { parse, apply, moves, checks, dest, isAigoma, movesTo, captureWithoutUsing, inCheck, toSfen };
 })();
 const sfenKey = sfen => sfen.split(/\s+/).slice(0, 3).join(" ");   // 同一局面の判定 (盤・手番・持駒)
 
@@ -1127,16 +1220,223 @@ class Engine {
   quit() { try { this.worker.terminate(); } catch (e) {} }
 }
 
+// ---------------------------------------------------------------- 局後詰み探索のエンジン (KomoringHeights の WebAssembly 版。../engine/komoring-heights の下)
+//   局面 (手番の側を攻方とする) を「go mate ミリ秒」で解く。戻り値 { kind: "mate" | "nomate" | "timeout", pv }。
+//   無駄合の判定のあいだの問い合わせは、その局面の探索の残り時間 (left()) で打ち切る。
+const KH = (() => {
+  const BASE = new URL("../engine/komoring-heights/1.1.0-21b5b6d5/", location.href).href;
+  let worker = null, boot = null, onLine = null, chain = Promise.resolve(), stopping = false, deadline = 0;
+  const cache = new Map();
+  const send = t => worker.postMessage(t);
+  const until = word => new Promise(res => { onLine = line => { if (line === word) { onLine = null; res(); } }; });
+  function start() {
+    if (boot) return boot;
+    boot = (async () => {
+      if (!self.crossOriginIsolated) throw new Error("このページが cross-origin isolated でない (SharedArrayBuffer を使えない)");
+      const src = await (await fetch(BASE + "usi-worker.js")).text();
+      worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), { type: "module" });
+      await new Promise((res, rej) => {
+        worker.onerror = e => rej(new Error(e.message || "エンジンを起動できない"));
+        worker.onmessage = e => { if (e.data && e.data.ready) res(); else if (e.data && e.data.error) rej(new Error(e.data.error)); };
+        worker.postMessage({ base: BASE });
+      });
+      worker.onmessage = e => { if (typeof e.data === "string" && onLine) onLine(e.data); };
+      send("usi"); await until("usiok");
+      send("setoption name RootIsAndNodeIfChecked value false");     // 手番の側に王手がかかっていても、手番の側を攻方として解く
+      send("isready"); await until("readyok");
+    })();
+    boot.catch(() => { boot = null; });
+    return boot;
+  }
+  function solve(sfen, ms) {
+    const key = sfenKey(sfen) + " 1";
+    if (cache.has(key)) return Promise.resolve(cache.get(key));
+    const job = chain.then(async () => {
+      if (stopping) throw new Error("stop");
+      await start();
+      if (stopping) throw new Error("stop");
+      const res = await new Promise(resolve => {
+        onLine = line => { if (!line.startsWith("checkmate")) return; onLine = null; const w = line.trim().split(/\s+/).slice(1);
+          resolve(w[0] === "nomate" ? { kind: "nomate", pv: [] } : w[0] === "timeout" || w[0] === "notimplemented" || !w.length ? { kind: "timeout", pv: [] } : { kind: "mate", pv: w }); };
+        send("position sfen " + key); send("go mate " + Math.max(1, Math.round(ms)));
+      });
+      if (stopping) throw new Error("stop");
+      if (res.kind !== "timeout") cache.set(key, res);
+      return res;
+    });
+    chain = job.catch(() => {});
+    return job;
+  }
+  async function stop() { stopping = true; if (worker && onLine) send("stop"); await chain; stopping = false; }
+  const setDeadline = t => { deadline = t; };
+  const left = () => { if (stopping) throw new Error("stop"); const v = deadline - Date.now(); if (v <= 0) throw new Error("timeout"); return v; };
+  return { start, solve, stop, setDeadline, left };
+})();
+
+// ---- 無駄合の判定 (shogi/mboard の MUDA を写したもの。柿木義一氏の K1.5 規定 (1)(2))。攻方は先手 (☗) として調べる。
+const MUDA = (() => {
+  const OWN_SEARCH_CAP = 1;
+  let nest = 0;
+  const khSolve = async pos => { const r = await KH.solve(TS.toSfen(pos), KH.left()); if (r.kind === "timeout") throw new Error("timeout"); return r; };
+  const pvHasAigoma = (pos, pv) => { let p = pos; for (let i = 0; i < pv.length; i++) { if (i % 2 === 1 && TS.isAigoma(p, pv[i])) return true; p = TS.apply(p, pv[i]); } return false; };
+  async function ownLen(pos, cap) {
+    let best = cap + 1;
+    for (const m of TS.checks(pos)) {
+      const r = await convAfterCheck(TS.apply(pos, m), [], best - 2);
+      if (r !== null && r <= best - 2) { best = 1 + r; if (best === 1) break; }
+    }
+    return best;
+  }
+  // 攻方の手番の局面 pos の、無駄合を除いた手数。pv は KH の手順 (省くと KH に問う)。詰みが無ければ null。
+  async function convLen(pos, pv = null, cap = null) {
+    if (pv === null && cap !== null && cap <= OWN_SEARCH_CAP) return ownLen(pos, cap);
+    if (pv === null) { const res = await khSolve(pos); if (res.kind !== "mate") return null; pv = res.pv; }
+    if (!pvHasAigoma(pos, pv)) return (pv.length + 1) >> 1;
+    const rest = await convAfterCheck(TS.apply(pos, pv[0]), pv.slice(1), cap === null ? null : cap - 1);
+    return rest === null ? null : 1 + rest;
+  }
+  // 王手後の局面 q (玉方の手番) を調べる。戻り値 { len: 詰みまでに攻方が指す王手の数 (詰みが無ければ null), replies: [{ d, len, muda }] (detail のとき) }。
+  async function after(q, pvRest, cap, detail) {
+    const replies = TS.moves(q), info = [];
+    if (!replies.length) return { len: 0, replies: info };
+    const pvReply = pvRest.length ? pvRest[0] : null;
+    const strictAndPv = async d => {
+      if (d === pvReply && pvRest.length >= 2) { const child = pvRest.slice(1); return [(child.length + 1) >> 1, child]; }
+      const res = await khSolve(TS.apply(q, d));
+      return res.kind !== "mate" ? [null, null] : [(res.pv.length + 1) >> 1, res.pv];
+    };
+    let best = 0;
+    const nonint = replies.filter(d => !TS.isAigoma(q, d));
+    if (cap !== null && cap < 1 && nonint.length) return { len: 1, replies: info };
+    for (const d of nonint) {
+      let L;
+      if (cap !== null && cap <= OWN_SEARCH_CAP) L = await ownLen(TS.apply(q, d), cap);
+      else { const [s, pv] = await strictAndPv(d); if (s === null) return { len: null, replies: info };
+             if (s <= best && !detail) continue;
+             L = await convLen(TS.apply(q, d), pv, cap); }
+      if (L === null) return { len: null, replies: info };
+      info.push({ d, len: L, muda: false });
+      best = Math.max(best, L);
+      if (cap !== null && best > cap) return { len: best, replies: info };
+    }
+    const N = nonint.length ? best : null;
+    let validFound = nonint.length > 0;
+    const mudaReps = [], drops = new Map(), moves = [];
+    for (const d of replies) { if (nonint.includes(d)) continue; if (d[1] === "*") { const k = TS.dest(d); if (!drops.has(k)) drops.set(k, []); drops.get(k).push(d); } else moves.push(d); }
+    for (const ds of [...drops.values(), ...moves.map(d => [d])]) {
+      const rep = ds.find(x => x[0] === "P") || ds[0];
+      if (await isMuda(q, rep, N, false)) { mudaReps.push(rep); for (const d of ds) info.push({ d, len: null, muda: true }); continue; }
+      if (cap !== null && cap < 1) {
+        if (N === null && await isMuda(q, rep, N, true)) { mudaReps.push(rep); continue; }
+        return { len: 1, replies: info };
+      }
+      let gmax = 0, nomate = false; const part = [];
+      for (const d of ds) {
+        let L;
+        if (cap !== null && cap <= OWN_SEARCH_CAP) L = await ownLen(TS.apply(q, d), cap);
+        else { const [s, pv] = await strictAndPv(d); if (s === null) { nomate = true; break; }
+               if (s <= Math.max(best, gmax) && !detail) continue;
+               L = await convLen(TS.apply(q, d), pv, cap); }
+        if (L === null) { nomate = true; break; }
+        part.push({ d, len: L, muda: false });
+        gmax = Math.max(gmax, L);
+        if (cap !== null && gmax > cap) break;
+      }
+      const changes = nomate || (cap !== null ? gmax > cap : gmax > best);
+      if (N === null && changes && await isMuda(q, rep, N, true)) { mudaReps.push(rep); for (const d of ds) info.push({ d, len: null, muda: true }); continue; }
+      if (nomate) return { len: null, replies: info };
+      validFound = true; info.push(...part);
+      best = Math.max(best, gmax);
+      if (cap !== null && best > cap) return { len: best, replies: info };
+    }
+    if (!validFound && mudaReps.length) {
+      for (const rep of mudaReps) {
+        const c = await mudaContinuation(q, rep, cap);
+        if (c === null) return { len: null, replies: info };
+        best = Math.max(best, c);
+        if (cap !== null && best > cap) return { len: best, replies: info };
+      }
+    }
+    return { len: best, replies: info };
+  }
+  const convAfterCheck = async (q, pvRest = [], cap = null) => (await after(q, pvRest, cap, false)).len;
+  // 合駒 d が無駄合か (規定 (2)。N = 0 のときは規定 (1))。
+  async function isMuda(q, d, N, deep) {
+    const r = TS.apply(q, d), sq = TS.dest(d);
+    for (const c of TS.movesTo(r, sq)) {
+      const nxt = TS.captureWithoutUsing(r, c, sq);
+      if (!TS.inCheck(nxt, "w")) continue;
+      if (N === null) {
+        const lim = deep && nest === 0 ? OWN_SEARCH_CAP : 0;
+        nest += 1; let L; try { L = await convAfterCheck(nxt, [], lim); } finally { nest -= 1; }
+        if (L !== null && L <= lim) return true;
+        continue;
+      }
+      const L = await convAfterCheck(nxt, [], N);
+      if (L !== null && L <= N) return true;
+    }
+    return false;
+  }
+  async function mudaContinuation(q, d, cap) {
+    const r = TS.apply(q, d), sq = TS.dest(d); let best = null;
+    for (const c of TS.movesTo(r, sq)) {
+      const nxt = TS.captureWithoutUsing(r, c, sq);
+      if (!TS.inCheck(nxt, "w")) continue;
+      const L = await convAfterCheck(nxt, [], cap);
+      if (L !== null && (best === null || L < best)) best = L;
+    }
+    return best;
+  }
+  // 玉方の手番の局面 q の受けを全部調べる (無駄合かどうかと、無駄合を除いた手数)。
+  const detail = q => after(q, [], null, true);
+  return { convLen, convAfterCheck, detail, pvHasAigoma };
+})();
+
+// 無駄合を除いた手順 (攻方の手番の局面から。shogi/mboard の mudaLineAttack・mudaLineDefend を写したもの)。
+async function mudaLineAttack(pos) {
+  const res = await KH.solve(TS.toSfen(pos), KH.left());
+  if (res.kind !== "mate") return null;
+  if (!MUDA.pvHasAigoma(pos, res.pv)) return res.pv;
+  let best = null, bestLen = null;
+  for (const m of TS.checks(pos)) { const L = await MUDA.convAfterCheck(TS.apply(pos, m)); if (L !== null && (bestLen === null || L < bestLen)) { best = m; bestLen = L; } }
+  return best === null ? null : [best, ...await mudaLineDefend(TS.apply(pos, best))];
+}
+async function mudaLineDefend(q) {
+  const valid = (await MUDA.detail(q)).replies.filter(x => !x.muda && x.len !== null);
+  if (!valid.length) return [];
+  const top = valid.reduce((a, b) => b.len > a.len ? b : a);
+  return [top.d, ...(await mudaLineAttack(TS.apply(q, top.d)) || [])];
+}
+// 盤を 180 度回して先後を入れ替える (後手が攻方の局面を、先手が攻方の局面にして無駄合を調べるため)。
+function flipSfen(sfen) {
+  const [b, t, h] = sfen.trim().split(/\s+/), sw = s => s.replace(/[a-zA-Z]/g, x => x === x.toUpperCase() ? x.toLowerCase() : x.toUpperCase());
+  const rows = b.split("/").map(row => { const cells = []; let pr = false;
+    for (const ch of row) { if (/\d/.test(ch)) { for (let k = 0; k < Number(ch); k++) cells.push(""); continue; } if (ch === "+") { pr = true; continue; } cells.push((pr ? "+" : "") + ch); pr = false; }
+    return cells; });
+  const nb = rows.reverse().map(cells => { let o = "", e = 0; for (const c of cells.slice().reverse()) { if (!c) { e++; continue; } if (e) { o += e; e = 0; } o += sw(c); } return o + (e || ""); }).join("/");
+  return nb + " " + (t === "b" ? "w" : "b") + " " + (h === "-" ? "-" : sw(h)) + " 1";
+}
+const flipSq = q => (10 - Number(q[0])) + String.fromCharCode(202 - q.charCodeAt(1));
+const flipUsi = u => u[1] === "*" ? u.slice(0, 2) + flipSq(u.slice(2, 4)) : flipSq(u.slice(0, 2)) + flipSq(u.slice(2, 4)) + (u.endsWith("+") ? "+" : "");
+// KomoringHeights の読み筋 pv (局面 sfen から) の、無駄合を除いた手順。合駒が無い、または時間が足りなければ pv のまま。
+async function removeMuda(sfen, pv) {
+  const flip = sfen.trim().split(/\s+/)[1] === "w", pos = TS.parse(flip ? flipSfen(sfen) : sfen), p0 = flip ? pv.map(flipUsi) : pv;
+  if (!MUDA.pvHasAigoma(pos, p0)) return pv;
+  try { const line = await mudaLineAttack(pos); if (line && line.length) return flip ? line.map(flipUsi) : line; }
+  catch (e) { if (e.message === "stop") throw e; }
+  return pv;
+}
+
 // ---------------------------------------------------------------- 候補手 { move: KI2, pv: [KI2 …] (候補手の次の手から。エンジンが返した全部), val: エンジンの生の値 ("52"、"-128"、"mate 5"),
 //                                                                bound: null / "lowerbound" / "upperbound", wr: 手番の側の期待勝率 (%) }
 //   評価値と期待勝率は、エンジンが出したまま (手番の側から見た値)。画面では、枠の側から見た値に直して出す。
-let COEF = 600;
-const winrate = (kind, v) => kind === "mate" ? (String(v).startsWith("-") ? 0 : 100) : 100 / (1 + Math.exp(-Number(v) / COEF));
-function candsOf(info, pos, prev) {
+//   勝率換算係数は対局者 (エンジン) ごと。候補手の期待勝率は、その候補手を出したエンジンの係数で換算する。
+const winrate = (kind, v, coef) => kind === "mate" ? (String(v).startsWith("-") ? 0 : 100) : 100 / (1 + Math.exp(-Number(v) / coef));
+function candsOf(info, pos, prev, coef) {
   const out = [];
   for (let k = 1; k <= MULTIPV; k++) { const r = info[k]; if (!r) continue; const x = r.exact || r.last;
     const ki2 = ki2Line(pos, prev, x.pv); if (!ki2.length) continue;
-    out.push({ move: ki2[0], pv: ki2.slice(1), val: x.kind === "cp" ? x.v : "mate " + x.v, bound: x.bound, wr: winrate(x.kind, x.v) }); }
+    out.push({ move: ki2[0], pv: ki2.slice(1), val: x.kind === "cp" ? x.v : "mate " + x.v, bound: x.bound, wr: winrate(x.kind, x.v, coef) }); }
   return out;
 }
 // 枠の側 (owner) から見た値。手番の側の枠ならそのまま、もう一方の枠なら符号と勝率を裏返す。
@@ -1176,7 +1476,7 @@ function bannoOf(rec) {                                             // その局
 
 // ---------------------------------------------------------------- KIF (柿木将棋「棋譜ファイル KIF 形式」と、プロジェクト文書 claude/lishogi_study_import_spec.md)
 //   UTF-8 (.kifu)。消費時間は「( 分:秒/時:分:秒)」(1 手の時間と、その対局者の累計。秒未満は切り捨て)。
-//   局面ごとのコメント (*) は 6 行: 先手のエンジンの候補手 3 行、後手のエンジンの候補手 3 行。開始局面のコメントは最初の手の前、局面 i のコメントは i 手目の行の後。
+//   局面ごとのコメント (*) は 6 行: 先手のエンジンの候補手 3 行、後手のエンジンの候補手 3 行。局後詰み探索で詰みが見つかった局面は 7 行目「詰み探索 ☗２三桂 ☖同金 …」。開始局面のコメントは最初の手の前、局面 i のコメントは i 手目の行の後。
 //   1 行: 「先手1 ☗２六歩 評価値 52 期待勝率 51.8% 読み筋 ☖８四歩 …」。評価値はエンジンの出したまま (手番の側から見た値。詰みは mate N)。
 //   期待勝率は、その評価値を勝率換算係数で換算した手番の側の勝率。読み筋は、候補手の次の手から、エンジンが返した全部。
 //   複数の局は、局と局の間に空行を 1 つ入れ、次の局は「開始日時：」の行から始める (lishogi のスタディの取り込みで 1 局 1 章になる)。
@@ -1193,6 +1493,7 @@ const commentLines = a => { const out = [];
   if (!a) return out;
   for (const side of ["b", "w"]) (a[side] || []).forEach((c, k) => out.push("*" + (side === "b" ? "先手" : "後手") + (k + 1) + " " + c.move + " 評価値 " + c.val + (c.bound ? " " + c.bound : "")
     + " 期待勝率 " + c.wr.toFixed(1) + "% 読み筋" + (c.pv.length ? " " + c.pv.join(" ") : "")));
+  if (a.tsumi && a.tsumi.length) out.push("*詰み探索 " + a.tsumi.join(" "));   // 7 行目: 局後詰み探索で詰みが見つかった局面だけ
   return out; };
 function kifGame(rec) {
   const L2 = ["開始日時：" + kifDate(rec.startedAt)], st = parseSfen(rec.start), tw = teaiwariOf(rec.start);
@@ -1224,6 +1525,7 @@ const kifText = games => games.map(kifGame).join("\r\n");
 // ---- 棋譜を読む (貼り付け・ファイル)。KIF・KIFU は、局と局の間の空行のあと「：」(「:」) を含み「変化」を含まない行から次の局 (lishogi のスタディの取り込みと同じ区切り)。
 //      このページが書き出した棋譜なら、局面ごとの候補手のコメントも読む。読み方の決まりは、プロジェクト文書 claude/shogi_board_paste_spec.md。
 const COMMENT_RE = /^[*＊](先手|後手)([1-9]) (\S+) 評価値 (mate \S+|[+-]?\d+)(?: (lowerbound|upperbound))? 期待勝率 ([0-9.]+)% 読み筋(?: (.*))?$/;
+const TSUMI_RE = /^[*＊]詰み探索 (.+)$/;
 const END_RE = /^\s*[0-9]+\s+(中断|投了|持将棋|千日手|切れ負け|反則勝ち|反則負け|入玉勝ち|不戦勝|不戦敗|詰み|不詰)/;
 function splitKif(text) {
   const chunks = []; let cur = [], blank = false;
@@ -1254,6 +1556,7 @@ function readGames(text) {
       else if (/^\s*[0-9]+\s+\S/.test(row)) ply = Math.min(ply + 1, rec.moves.length);
       else if ((m = COMMENT_RE.exec(row))) { const side = m[1] === "先手" ? "b" : "w", a = rec.analysis[ply] || (rec.analysis[ply] = { b: [], w: [] });
         a[side][Number(m[2]) - 1] = { move: m[3], pv: m[7] ? m[7].trim().split(/\s+/) : [], val: m[4], bound: m[5] || null, wr: Number(m[6]) }; any = true; }
+      else if ((m = TSUMI_RE.exec(row))) { const a = rec.analysis[ply] || (rec.analysis[ply] = { b: [], w: [] }); a.tsumi = m[1].trim().split(/\s+/); any = true; }
     }
     if (!any) rec.analysis = [];
     return rec;
@@ -1262,6 +1565,7 @@ function readGames(text) {
 
 // ---------------------------------------------------------------- ページ
 const SECONDS = [0.5, 1, 1.5, 2, 3, 5, 10];   // 自動再生の 1 手あたりの秒数の選択肢 (shogi/board と同じ)
+const HAND_LETTER = { hisha: "R", kaku: "B", kin: "G", gin: "S", kei: "N", kyo: "L", fu: "P" };
 function main() {
   const el = id => document.getElementById(id);
   // 初めて開いたときと、Ctrl+F5 (service worker を通さない読み込み直し) のあとは、まだ isolated でないので、もう一度だけ読み込み直す。
@@ -1273,14 +1577,19 @@ function main() {
   const view = el("view");
   view.setAttribute("viewBox", VB.map(num).join(" "));
   put(view, L.svg); put(el("cap"), L.cap); put(el("game"), L.game);
-  ["b-first", "b-prev", "b-play", "b-next", "b-last", "b-sec"].forEach((id, i) => { put(el(id), L.nav[i]); el(id).style.fontSize = Math.round(L.BH * 0.5) + "px"; });
-  ["a-start", "a-play", "a-stop", "a-out"].forEach((id, i) => { put(el(id), L.act[i]); el(id).style.fontSize = Math.round(L.BH * 0.42) + "px"; });
+  const NAV = ["b-first", "b-prev", "b-play", "b-next", "b-last", "b-sec"], ACT = ["a-joken", "a-play", "a-stop", "a-out"];
+  NAV.forEach((id, i) => { put(el(id), L.nav[i]); el(id).style.fontSize = Math.round(L.BH * 0.5) + "px"; });
+  ACT.forEach((id, i) => { put(el(id), L.act[i]); el(id).style.fontSize = Math.round(L.BH * 0.42) + "px"; });
   put(el("side-w"), L.blk.w); put(el("side-b"), L.blk.b);
   put(el("paste"), L.board);
+  // 手順の一覧 (局面・手順を選ぶ画面)。右の領域の上から、下のボタンの段の上まで。OK・キャンセルは、下のボタンの段にそろえる。
+  const actY = L.act[0][1], pickRect = [L.panel[0], L.panel[1], L.panel[2], actY - 20 - L.panel[1]];
+  put(el("pick"), pickRect);
+  put(el("pick-btns"), [L.panel[0] + L.panel[2] / 2 - 232, actY, 464, L.BH]);
+  for (const id of ["pick-ok", "pick-cancel"]) { el(id).style.height = L.BH + "px"; el(id).style.fontSize = Math.round(L.BH * 0.42) + "px"; }
   fit(); window.addEventListener("resize", fit);
 
   // ---- 先手・後手の枠 (見出し、勝率のグラフ、候補手 3 つ。枠の大きさは決まっていて、データの有無で変わらない)
-  const GRAPH = {};
   const SIDE = {};
   for (const side of ["w", "b"]) {
     const box = el("side-" + side), hd = document.createElement("div"); hd.className = "hd";
@@ -1297,14 +1606,23 @@ function main() {
   const inner = L.blk.b[3] - 2 * 2 - 2 * 10, GH = inner - 40 - MULTIPV * (4 + 32 + 2 * 28) - 6, GW = L.panel[2] - 2 * 2 - 2 * 16;
   for (const side of ["w", "b"]) { SIDE[side].g.setAttribute("width", GW); SIDE[side].g.setAttribute("height", GH); SIDE[side].g.style.display = "block"; }
 
+  // ---- 対局条件 (ルールと、開始局面・開始手順)。開始局面だけを決めたときは spec が空。
+  const cfg = { b: ENGINE_NAMES[0], w: ENGINE_NAMES[1], coefB: 600, coefW: 600, min: 0, sec: 1, count: 1, swap: false,
+                tsumi: false, tsAuto: true, tsBack: 0, tsMin: 0, tsSec: 10, muda: false, start: STARTPOS, spec: [] };
+  const cfgKey = () => JSON.stringify(cfg);
+
   // ---- 状態
-  let games = [newRecord(STARTPOS, { b: ENGINE_NAMES[0], w: ENGINE_NAMES[1] })];   // 見ている局の一覧
+  let games = [newRecord(STARTPOS, { b: cfg.b, w: cfg.w })];       // 見ている局の一覧
   let gi = 0, n = 0;                                                // 見ている局と、その局面
   let fromSeries = false;                                           // 見ている局の一覧が、このページで指した対局か (棋譜出力できるか)
-  let series = null;                                                // 指している (指した) 対局の { planned, startedAt, playing, abort }
-  let live = null;                                                  // 考えている最中 { rec, i, t0, limit, eng: { b, w } }
-  const cfg = { b: ENGINE_NAMES[0], w: ENGINE_NAMES[1], min: 0, sec: 1, coef: 600, count: 1, swap: false };
+  // series: 指している (指した) 対局 { cfg (始めたときの対局条件), key, games, planned, startedAt, g (いまの局), phase ("play" | "tsumi"),
+  //          tsumiAt (詰み探索の次の局面), playing, abort, interrupted (中断して、再開できる) }
+  let series = null;
+  let live = null;                                                  // エンジンが考えている最中 { rec, i, t0, limit, eng: { b, w }, pos, prev }
+  let tlive = null;                                                 // 詰み探索の最中 { rec, i, t0 }
+  let starting = null;                                              // エンジンを起動している最中 { t0 }
   const rec = () => games[gi];
+  const resumable = () => !!(series && series.interrupted && !series.playing);
 
   // ---- 駒音。1 手進んだときに鳴らす (ファイルが無い、鳴らせない、のときは何もしない)
   const sound = new Audio(SOUND_FILE); sound.preload = "auto";
@@ -1314,31 +1632,36 @@ function main() {
     try { sound.muted = true; const p = sound.play(); const done = ok => { sound.pause(); sound.currentTime = 0; sound.muted = false; unlocked = ok; };
       if (p) p.then(() => done(true)).catch(() => done(false)); else done(true); } catch (e) { sound.muted = false; } };
 
-  // ---- ボタンの見た目を決める、ただ 1 つの場所。どのボタンの色・押せるかも、paint() だけが書き換える。
-  //   淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中 / グレーの地 (.hold) = 処理の最中で、札・ポップアップが出ているので押せない。
-  //   順序: 始めるときは、朱が画面に描かれてから処理を始める。終わるときは、処理の結果が画面に描かれてから朱を消す。
-  const NAV = ["b-first", "b-prev", "b-play", "b-next", "b-last", "b-sec"];
-  let job = null, modal = null;                                     // job = 処理の最中のボタン。modal = 出ている札・ポップアップ ("menu" "keep" "paste" "edit" "set")
+  // ---- 画面の段階
+  //   modal: 出ているポップアップ・札 ("joken" "set" "menu" "keep" "paste" "promote")。出ているあいだは、その中のボタンだけが押せる。
+  //   mode:  画面全体の段階 ("edit" 盤面編集、"pick" 開始局面を棋譜から選ぶ、"tejun" 開始手順を盤で指す・棋譜から選ぶ)。
+  //   job:   「対局条件」の処理の最中 (ポップアップ・選ぶ画面が出ているあいだ)。navJob: 盤の下の 6 つ・棋譜出力の処理の最中。
+  let modal = null, mode = null, job = null, navJob = null;
+
+  // ---- ボタンの見た目を決める、ただ 1 つの場所。どのボタンの色・押せるか・字も、paint() だけが書き換える。
+  //   その画面でしてはいけない操作のボタンは、淡い色にして押せなくする。
+  //   淡い色 = 押せない / 白い地 = 押せる / 朱の地 (.on) = そのボタンの処理の最中 / グレーの地 (.hold) = 処理の最中で、ポップアップ・選ぶ画面が出ているので押せない。
+  const gnavOK = () => games.length > 1 && !(series && series.playing) && (mode === null || mode === "pick" || mode === "tejun");
   const enabled = id => {
-    if (modal) return false;                                        // 札・ポップアップが出ているあいだは、下のボタンは全部押せない (押せるのは、その中のボタン)
-    const playing = series && series.playing;
-    if (playing) return id === "a-stop";                            // 対局のあいだに押せるのは「中断」だけ
-    if (id === job) return true;
-    if (NAV.includes(id)) return rec().moves.length > 0;
-    if (id === "a-start" || id === "a-play") return true;
+    if (modal) return false;                                        // ポップアップが出ているあいだは、下のボタンは全部押せない
+    if (series && series.playing) return id === "a-stop";           // 対局・詰み探索のあいだに押せるのは「中断」だけ
+    if (id === navJob) return true;
+    if (id === "g-prev") return gnavOK() && gi > 0;
+    if (id === "g-next") return gnavOK() && gi < games.length - 1;
+    if (NAV.includes(id)) return mode !== "edit" && rec().moves.length > 0;
+    if (mode) return false;                                         // 選ぶ画面・盤面編集のあいだ、下の 4 つは押せない (OK・キャンセルで終える)
+    if (id === "a-joken" || id === "a-play") return true;
     if (id === "a-stop") return false;
     if (id === "a-out") return fromSeries;
-    if (id === "g-prev") return games.length > 1 && gi > 0;
-    if (id === "g-next") return games.length > 1 && gi < games.length - 1;
     return false;
   };
   const paint = () => {
-    for (const id of [...NAV, "a-start", "a-play", "a-stop", "a-out", "g-prev", "g-next"]) { const b = el(id);
-      b.disabled = !enabled(id); b.classList.toggle("on", id === job && !modal); b.classList.toggle("hold", id === job && !!modal); }
-    el("i-play").style.display = job === "b-play" ? "none" : ""; el("i-stop").style.display = job === "b-play" ? "" : "none";
-    el("ed-ok").disabled = !ED.ok(); el("s-ok").disabled = !settingsValid();
-    const multi = (intOf(sv("s-count"), 1, 20) || 0) >= 2;            // 先後 (固定・交互) は、対局数が 2 局以上のときだけ選べる
-    el("s-fix").disabled = !multi; el("s-swap").disabled = !multi;
+    for (const id of [...NAV, ...ACT, "g-prev", "g-next"]) { const b = el(id), held = id === job && !!(modal || mode);
+      b.disabled = !enabled(id); b.classList.toggle("on", id === navJob || (id === job && !held)); b.classList.toggle("hold", held); }
+    el("a-play").textContent = resumable() ? "再開" : "対局";
+    el("i-play").style.display = navJob === "b-play" ? "none" : ""; el("i-stop").style.display = navJob === "b-play" ? "" : "none";
+    el("ed-ok").disabled = !ED.ok();
+    if (modal === "set") paintSet();
   };
   const painted = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } };
     requestAnimationFrame(() => requestAnimationFrame(f)); setTimeout(f, 200); });
@@ -1347,28 +1670,29 @@ function main() {
 
   // ---- 画面を描く
   let banno = false;
-  const NAMES_OF = r => r.names;
+  const moveCap = (r, i) => i === 0 ? "開始局面" : i + "手目 " + usiToKi2(posAt(r, i - 1), r.moves[i - 1], i >= 2 ? r.moves[i - 2].slice(2, 4) : null) + "まで";
   function caption() {
     const r = rec();
-    if (modal === "edit") return "";
+    if (mode === "edit") return "";
+    if (tlive && tlive.rec === r && n === tlive.i) return "詰み探索中　" + moveCap(r, n) + "　" + Math.floor((Date.now() - tlive.t0) / 1000) + "秒";
+    if (resumable() && series.phase === "tsumi" && series.games === games && gi === series.g && n === series.tsumiAt) return "詰み探索 中断　" + moveCap(r, n);
     if (n === r.moves.length && r.result) return (r.moves.length + 1) + "手目 " + r.result.word;
-    if (n === 0) return "開始局面";
-    const p = posAt(r, n - 1), prev = n >= 2 ? r.moves[n - 2].slice(2, 4) : null;
-    return n + "手目 " + usiToKi2(p, r.moves[n - 1], prev) + "まで";
+    return moveCap(r, n);
   }
   function graph(side) {
     const r = rec(), g = SIDE[side].g, len = r.moves.length;
     const Lm = 62, Rm = 4, T = 12, Bm = 12, pw = GW - Lm - Rm, ph = GH - T - Bm;
     const xmax = Math.max(80, Math.ceil(len / 20) * 20), X = i => Lm + pw * i / xmax, Y = v => T + ph * (1 - v / 100);
-    let s = "", labels = "";                                         // 序盤・中盤・終盤の字は、グラフの線より前 (最後) に描く
+    let s = "", labels = "";                                         // 序・中・終の字は、グラフの線より後 (上) に描く
     const pts = [];
     for (let i = 0; i <= len; i++) { const a = r.analysis[i]; if (a && a[side] && a[side][0]) pts.push([i, shown(a[side][0], side, boardsOf(r)[i].turn).wr]); }
-    if (pts.length) {                                               // 序盤・中盤・終盤の背景 (データがあるときだけ)
+    if (pts.length) {                                               // 序盤・中盤・終盤の背景 (データがあるときだけ)。字は帯の始まりに 1 字。帯の幅に 1 字が入らなければ字は出さない (色で分かる)
       const { mid, end: fin } = divide(boardsOf(r).map(p => p.board));
-      const bands = [["序盤", 0, mid ?? len, "#E6EEDB"], ["中盤", mid, fin ?? len, "#F5E6C4"], ["終盤", fin, len, "#F2D8D1"]];
+      const bands = [["序", 0, mid ?? len, "#E6EEDB"], ["中", mid, fin ?? len, "#F5E6C4"], ["終", fin, len, "#F2D8D1"]];
       for (const [t, a, b, col] of bands) { if (a == null || b == null || b <= a) continue;
         s += '<rect x="' + num(X(a)) + '" y="' + T + '" width="' + num(X(b) - X(a)) + '" height="' + num(ph) + '" fill="' + col + '"/>';
-        labels += '<text x="' + num(X(a) + 6) + '" y="' + (T + 22) + '" font-size="20" font-weight="bold" fill="#2A1B12" stroke="' + col + '" stroke-width="5" stroke-linejoin="round" paint-order="stroke">' + t + '</text>'; }   // 線が字の下を通っても読めるように、字の周りを帯の色で縁取る
+        if (X(b) - X(a) < 20 + 2 * 4) continue;
+        labels += '<text x="' + num(X(a) + 4) + '" y="' + (T + 22) + '" font-size="20" font-weight="bold" fill="#2A1B12" stroke="' + col + '" stroke-width="5" stroke-linejoin="round" paint-order="stroke">' + t + '</text>'; }
     }
     for (let i = 20; i < xmax; i += 20) s += '<line x1="' + num(X(i)) + '" x2="' + num(X(i)) + '" y1="' + T + '" y2="' + num(T + ph) + '" stroke="#D5CEC5" stroke-width="1"/>';
     s += '<rect x="' + Lm + '" y="' + T + '" width="' + num(pw) + '" height="' + num(ph) + '" fill="none" stroke="#B9AFA3" stroke-width="2"/>';
@@ -1381,19 +1705,18 @@ function main() {
     g.innerHTML = s + labels;
   }
   const mmss = ms => { const s = Math.floor(ms / 1000); return pad(Math.floor(s / 60), 2) + ":" + pad(s % 60, 2); };
-  let starting = null;                                              // エンジンを起動している最中 { t0 }
   function panel() {
-    const r = rec(), names = NAMES_OF(r), turn = boardsOf(r)[n].turn;
+    const r = rec(), turn = boardsOf(r)[n].turn;
     const isLive = live && live.rec === r && n === r.moves.length;
     for (const side of ["w", "b"]) {
       const S = SIDE[side];
-      S.nm.textContent = (side === "b" ? "☗" : "☖") + (names[side] ? " " + names[side] : "");
+      S.nm.textContent = (side === "b" ? "☗" : "☖") + (r.names[side] ? " " + r.names[side] : "");
       let st = "";
       if (starting) st = "起動中　" + Math.floor((Date.now() - starting.t0) / 1000) + "秒";
       else if (isLive) st = side === turn ? "思考中　" + mmss(Date.now() - live.t0) + "／" + mmss(live.limit) : "思考中";
       S.st.textContent = st;
       let cands = [];
-      if (isLive) cands = live.eng[side].info ? candsOf(live.eng[side].info, live.pos, live.prev) : [];
+      if (isLive) cands = live.eng[side].info ? candsOf(live.eng[side].info, live.pos, live.prev, live.eng[side].coef) : [];
       else if (r.analysis[n]) cands = r.analysis[n][side] || [];
       S.rows.forEach((row, k) => {
         const c = cands[k], [l1, p1, p2] = row.children, x = c ? shown(c, side, turn) : null;
@@ -1403,82 +1726,188 @@ function main() {
       graph(side);
     }
   }
+  // 手順の一覧: 「0 開始局面」から。2 段組み (上から下へ並べ、左の段がいっぱいになったら右の段へ)。いまの局面の行に色。行を押すと、その局面にする。
+  const ROW = 40, PICK_R = Math.floor((pickRect[3] - 2 * 2 - 2 * 10 - 40 - 6) / ROW);
+  el("pick-list").style.gridTemplateRows = "repeat(" + PICK_R + "," + ROW + "px)";
+  function pickList() {
+    const r = rec(), total = r.moves.length, visible = 2 * PICK_R, start = Math.max(0, Math.min(total + 1 - visible, n - Math.floor(visible / 2)));
+    const box = el("pick-list"); box.textContent = "";
+    for (let i = start; i < Math.min(total + 1, start + visible); i++) {
+      const row = document.createElement("div"); row.className = "pr" + (i === n ? " cur" : "");
+      const a = document.createElement("span"); a.className = "no"; a.textContent = String(i);
+      const b = document.createElement("span"); b.textContent = i === 0 ? "開始局面" : moveCap(r, i).replace(/^\d+手目 /, "").replace(/まで$/, "");
+      row.append(a, b); row.onclick = () => { if (modal) return; stopPlay(); sel = null; go(i); };
+      box.appendChild(row);
+    }
+  }
   function gameLine() {
-    const total = series && series.playing ? series.planned : games.length;
+    const total = series && series.games === games ? series.planned : games.length;
     el("g-text").textContent = "第" + (gi + 1) + "局／" + total + "局";
     el("g-prev").hidden = !(games.length > 1 && !(series && series.playing)); el("g-next").hidden = el("g-prev").hidden;   // ◀ ▶ は、対局をしていないときに局が 2 つ以上あれば出す
   }
   function show() {
-    if (modal === "edit") { ED.paint(); return; }
+    if (mode === "edit") { ED.paint(); return; }
     const r = rec(); n = Math.min(Math.max(n, 0), r.moves.length);
     banno = bannoOf(r);
     draw(posAt(r, n), banno);
     el("cap").textContent = caption();
-    gameLine(); panel(); paint();
+    const picking = mode === "pick" || mode === "tejun";
+    el("pick").hidden = !picking; el("pick-btns").hidden = !picking;
+    el("side-w").hidden = picking; el("side-b").hidden = picking;
+    if (picking) pickList(); else panel();
+    marks();
+    gameLine(); paint();
   }
   let frame = 0;
-  const later = () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (modal !== "edit") panel(); }); };   // 読み筋が届くたびに、次の描画で枠を描き直す
+  const later = () => { if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (mode !== "edit") panel(); }); };   // 読み筋が届くたびに、次の描画で枠を描き直す
 
   // ---- 棋譜を再生する部品 (shogi/board と同じ)
   let timer = null, secIdx = 3;
   const halt = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
-  const stopPlay = () => { halt(); if (job === "b-play") end("b-play"); };
+  const navEnd = async id => { await painted(); if (navJob === id) { navJob = null; paint(); } };
+  const stopPlay = () => { halt(); if (navJob === "b-play") navEnd("b-play"); };
   const go = k => { n = Math.min(Math.max(k, 0), rec().moves.length); show(); };
   const step = () => { const before = n; go(n + 1); if (n > before) ding(); };
   const tick = () => { step(); if (n >= rec().moves.length) stopPlay(); };
-  const run = (id, fn) => async () => { stopPlay(); await begin(id); try { fn(); } finally { await end(id); } };
+  const run = (id, fn) => async () => { if (!enabled(id)) return; stopPlay(); sel = null; navJob = id; paint(); await painted(); try { fn(); } finally { await navEnd(id); } };
   el("b-first").onclick = run("b-first", () => go(0));
   el("b-prev").onclick = run("b-prev", () => go(n - 1));
   el("b-next").onclick = run("b-next", () => step());
   el("b-last").onclick = run("b-last", () => go(rec().moves.length));
-  el("b-play").onclick = async () => { if (job === "b-play") { stopPlay(); return; }
-    if (!rec().moves.length) return; unlock(); await begin("b-play"); if (job !== "b-play") return;
+  el("b-play").onclick = async () => { if (navJob === "b-play") { stopPlay(); return; }
+    if (!enabled("b-play")) return; unlock(); sel = null; navJob = "b-play"; paint(); await painted(); if (navJob !== "b-play") return;
     if (n >= rec().moves.length) go(0); timer = setInterval(tick, SECONDS[secIdx] * 1000); };
   const speed = d => { secIdx = (secIdx + d) % SECONDS.length; el("sec-num").textContent = String(SECONDS[secIdx]);
     if (timer !== null) { clearInterval(timer); timer = setInterval(tick, SECONDS[secIdx] * 1000); } };
-  el("b-sec").onclick = () => speed(1);
+  el("b-sec").onclick = () => { if (enabled("b-sec")) speed(1); };
   speed(0);
-  el("g-prev").onclick = () => { stopPlay(); if (gi > 0) { gi -= 1; n = 0; show(); } };
-  el("g-next").onclick = () => { stopPlay(); if (gi < games.length - 1) { gi += 1; n = 0; show(); } };
-
-  // ---- 開始局面を入れ替える (見ている局の一覧は、その局面だけの 1 局になる)
-  const setStart = sfen => { stopPlay(); games = [newRecord(sfen, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = false; show(); };
+  el("g-prev").onclick = () => { if (!enabled("g-prev")) return; stopPlay(); sel = null; gi -= 1; n = 0; show(); };
+  el("g-next").onclick = () => { if (!enabled("g-next")) return; stopPlay(); sel = null; gi += 1; n = 0; show(); };
 
   // ---- ポップアップ (16:9 の画面の中央に浮かせる)
   const center = e => { e.hidden = false; e.style.left = Math.round((L.W - e.offsetWidth) / 2) + "px"; e.style.top = Math.round((L.H - e.offsetHeight) / 2) + "px"; };
-  const closeAll = () => { for (const id of ["pop-menu", "pop-keep", "pop-set", "paste"]) el(id).hidden = true; if (modal === "edit") ED.close(); modal = null; };
-  const finish = id => { closeAll(); show(); end(id); };
+  const POPS = ["pop-joken", "pop-set", "pop-menu", "pop-keep", "pop-promote", "paste"];
+  const openPop = (id, m) => { for (const p of POPS) el(p).hidden = true; modal = m; if (id === "paste") el(id).hidden = false; else center(el(id)); paint(); };
+  // 「対局条件」の処理を終える (ポップアップ・選ぶ画面を閉じて、画面を描き直す)
+  let saved = null;                                                 // 選ぶ画面に入る前に見ていた局 (キャンセルで戻す)
+  const closeAll = () => { for (const p of POPS) el(p).hidden = true; if (mode === "edit") ED.close(); modal = null; mode = null; sel = null; saved = null; };
+  const finish = () => { closeAll(); show(); end("a-joken"); };
+  const cancelAll = () => { if (saved) { games = saved.games; gi = saved.gi; n = saved.n; fromSeries = saved.fromSeries; } finish(); };
+  const keep = () => { saved = { games, gi, n, fromSeries }; };
+  // 対局条件を決めた。前と違えば、中断した対局は再開できない (「再開」は「対局」に戻る)。
+  const decided = before => { if (series && series.interrupted && before !== cfgKey()) series.interrupted = false; };
 
-  // 「開始局面」: 平手・駒落 7 種・棋譜取込・盤面編集
-  el("a-start").onclick = async () => { stopPlay(); await begin("a-start"); modal = "menu"; center(el("pop-menu")); paint(); };
-  for (const b of document.querySelectorAll("#pop-menu .hc")) b.onclick = () => { closeAll(); setStart(b.dataset.hc === "平手" ? STARTPOS : handicapSfen(b.dataset.hc)); end("a-start"); };
-  el("m-cancel").onclick = () => finish("a-start");
-  el("m-kifu").onclick = () => { el("pop-menu").hidden = true; modal = "paste"; el("kifu").value = ""; el("paste-notice").textContent = ""; el("paste").hidden = false; paint(); el("kifu").focus(); };
-  el("paste-cancel").onclick = () => finish("a-start");
+  // 「対局条件」: ルール / 開始局面指定 / 開始手順指定
+  el("a-joken").onclick = async () => { if (!enabled("a-joken")) return; stopPlay(); await begin("a-joken"); openPop("pop-joken", "joken"); };
+  el("j-cancel").onclick = () => finish();
+  let menuKind = "kyokumen";                                        // 開いているメニューが「開始局面指定」か「開始手順指定」か
+  const openMenu = kind => { menuKind = kind; el("m-edit").hidden = kind !== "kyokumen"; openPop("pop-menu", "menu"); };
+  el("j-kyokumen").onclick = () => openMenu("kyokumen");
+  el("j-tejun").onclick = () => openMenu("tejun");
+  el("m-cancel").onclick = () => finish();
+  // 平手・駒落: 開始局面指定なら、その初形を開始局面にする。開始手順指定なら、その初形から盤で手順を指す画面にする。
+  for (const b of document.querySelectorAll("#pop-menu .hc")) b.onclick = () => {
+    const sfen = b.dataset.hc === "平手" ? STARTPOS : handicapSfen(b.dataset.hc);
+    if (menuKind === "kyokumen") { const before = cfgKey(); cfg.start = sfen; cfg.spec = []; decided(before);
+      stopPlay(); games = [newRecord(sfen, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = false; finish(); return; }
+    keep(); for (const p of POPS) el(p).hidden = true; modal = null;
+    games = [newRecord(sfen, { b: "", w: "" })]; gi = 0; n = 0; fromSeries = false; mode = "tejun"; show(); };
+  // 棋譜から指定: 貼り付けかファイルで棋譜を読み、選ぶ画面にする
+  el("m-kifu").onclick = () => { el("kifu").value = ""; el("paste-notice").textContent = ""; openPop("paste", "paste"); el("kifu").focus(); };
+  el("paste-cancel").onclick = () => finish();
   el("paste").onsubmit = ev => { ev.preventDefault();
     const text = el("kifu").value;
-    if (text.trim() === "") { finish("a-start"); return; }
+    if (text.trim() === "") { el("kifu").focus(); return; }
     let gs;
     try { gs = readGames(text); } catch (e) { el("paste-notice").textContent = e.message; el("kifu").focus(); return; }
-    closeAll(); stopPlay(); games = gs; gi = 0; n = 0; fromSeries = false; show(); end("a-start"); };
+    keep(); for (const p of POPS) el(p).hidden = true; modal = null;
+    stopPlay(); games = gs; gi = 0; n = 0; fromSeries = false; mode = menuKind === "kyokumen" ? "pick" : "tejun"; show(); };
   // ファイル選択: UTF-8 (.kifu など) として読み、UTF-8 でなければ Shift_JIS (.kif など) として読む。貼り付けた場合と同じに扱う。
   el("file-btn").onclick = () => { el("file").value = ""; el("file").click(); };
   el("file").onchange = async () => { const f = el("file").files[0]; if (!f || modal !== "paste") return;
     const buf = await f.arrayBuffer(); let text;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder("shift_jis").decode(buf); }
     el("kifu").value = text; el("paste").requestSubmit(); };
+  // 選ぶ画面の OK: 開始局面指定なら、いまの局面だけを開始局面にする。開始手順指定なら、いまの局面までの手順を指定手順にする。
+  el("pick-ok").onclick = () => { if (modal) return; const r = rec(), before = cfgKey();
+    if (mode === "pick") { cfg.start = toSfen(posAt(r, n)); cfg.spec = []; }
+    else { cfg.start = r.start; cfg.spec = r.moves.slice(0, n); }
+    decided(before); finish(); };
+  el("pick-cancel").onclick = () => { if (!modal) cancelAll(); };
   // 盤面編集: 盤か駒台に駒があるときは「このまま」「クリア」を先に出す。駒が無いときは、すぐ駒箱を出す。
-  const startEdit = sfen => { for (const id of ["pop-menu", "pop-keep"]) el(id).hidden = true; modal = "edit"; ED.open(sfen); show(); paint(); };
+  const startEdit = sfen => { for (const p of POPS) el(p).hidden = true; modal = null; mode = "edit"; ED.open(sfen); show(); paint(); };
   el("m-edit").onclick = () => { const p = posAt(rec(), n);
     if (!p.board.size && !HAND_ORDER.some(t => p.hands.b[t] || p.hands.w[t])) { startEdit(null); return; }
-    el("pop-menu").hidden = true; modal = "keep"; center(el("pop-keep")); paint(); };
+    openPop("pop-keep", "keep"); };
   el("k-keep").onclick = () => startEdit(toSfen(posAt(rec(), n)));
   el("k-clear").onclick = () => startEdit(null);
-  el("k-cancel").onclick = () => finish("a-start");
-  el("ed-cancel").onclick = () => finish("a-start");
-  el("ed-ok").onclick = () => { if (!ED.ok()) return; const sfen = ED.sfen(); closeAll(); setStart(sfen); end("a-start"); };
+  el("k-cancel").onclick = () => finish();
+  el("ed-cancel").onclick = () => finish();
+  el("ed-ok").onclick = () => { if (!ED.ok()) return; const sfen = ED.sfen(), before = cfgKey(); cfg.start = sfen; cfg.spec = []; decided(before);
+    closeAll(); stopPlay(); games = [newRecord(sfen, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = false; show(); end("a-joken"); };
   el("ed-tb").onclick = () => ED.turn("b");
   el("ed-tw").onclick = () => ED.turn("w");
+
+  // ---- 開始手順を盤で指す (「開始手順指定」の選ぶ画面)。手番の側の駒 (盤・駒台) を押して選び、行き先の升を押す。
+  //   選んでいる駒は、升の四隅のかぎ形の線で囲む。成れる手で、成るか成らないかを選べるときは「成」「不成」を出す。
+  //   局面を戻してから指すと、その局面より後の手順は消えて、指した手に替わる。
+  let sel = null;                                                   // { from: "board", sq: "7g" } / { from: "hand", t: "P" }
+  const mark = el("mv-mark");
+  const ARM = "M0,10.588 L0,2.118 C0,1.412 0.176,0.882 0.529,0.529 C0.882,0.176 1.412,0 2.118,0 L10.588,0";
+  function marks() {
+    mark.textContent = "";
+    if (mode !== "tejun" || sel === null) return;
+    let rect = null;
+    if (sel.from === "board") { const [cx, cy] = cellCenter(Number(sel.sq[0]), sel.sq.charCodeAt(1) - 96); rect = [L.X(cx - CELL_W / 2), L.Y(-cy - CELL_H / 2), CELL_W * L.s, CELL_H * L.s]; }
+    else { const pos = posAt(rec(), n), types = handLayout(pos.hands.b).map(x => x[0]), wt = handLayout(pos.hands.w).map(x => x[0]);
+      const k = pos.turn === "b" ? types.findIndex(t => HAND_LETTER[t] === sel.t) : types.length + wt.findIndex(t => HAND_LETTER[t] === sel.t);
+      const use = el("koma-isshiki").children[pos.board.size + k];
+      if (use) { const a = el("app").getBoundingClientRect(), u = a.width / L.W, b = use.getBoundingClientRect(), cx = (b.left + b.width / 2 - a.left) / u, cy = (b.top + b.height / 2 - a.top) / u;
+        rect = [cx - CELL_W * L.s / 2, cy - CELL_H * L.s / 2, CELL_W * L.s, CELL_H * L.s]; } }
+    if (!rect) return;
+    const sv = document.createElementNS(NS, "svg"); [["x", rect[0]], ["y", rect[1]], ["width", rect[2]], ["height", rect[3]]].forEach(([k, v]) => sv.setAttribute(k, num(v)));
+    sv.setAttribute("viewBox", "0 0 40 40"); sv.setAttribute("preserveAspectRatio", "none");
+    for (const t of ["translate(2,2)", "translate(38,2) scale(-1,1)", "translate(2,38) scale(1,-1)", "translate(38,38) scale(-1,-1)"]) { const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", ARM); p.setAttribute("transform", t); p.setAttribute("fill", "none"); p.setAttribute("stroke", "#2A1B12"); p.setAttribute("stroke-width", "1.8"); p.setAttribute("stroke-linecap", "round"); sv.appendChild(p); }
+    mark.appendChild(sv);
+  }
+  // 指せる手 (USI)。打ち歩詰めは除く。
+  const legalAt = pos => { const q = TS.parse(toSfen(pos));
+    return TS.moves(q).filter(m => { if (!m.startsWith("P*")) return true; const x = TS.apply(q, m); return !(TS.inCheck(x, x.turn) && TS.moves(x).length === 0); }); };
+  const playInput = m => { const r = rec();
+    r.moves.length = n; r.times.length = n; r.analysis.length = Math.min(r.analysis.length, n + 1); r.result = null; r._boards = null;
+    r.moves.push(m); r.times.push(0); sel = null; n = r.moves.length; show(); ding(); };
+  let promoting = null;
+  el("p-yes").onclick = () => { const m = promoting; promoting = null; for (const p of POPS) el(p).hidden = true; modal = null; playInput(m + "+"); };
+  el("p-no").onclick = () => { const m = promoting; promoting = null; for (const p of POPS) el(p).hidden = true; modal = null; playInput(m); };
+  el("p-cancel").onclick = () => { promoting = null; for (const p of POPS) el(p).hidden = true; modal = null; sel = null; show(); };
+  view.addEventListener("click", e => {
+    if (mode !== "tejun" || modal) return;
+    stopPlay();
+    const pos = posAt(rec(), n), legal = legalAt(pos);
+    const r = view.getBoundingClientRect(), x = VB[0] + (e.clientX - r.left) / r.width * VB[2], y = VB[1] + (e.clientY - r.top) / r.height * VB[3];
+    const col = Math.floor((x + C.BOARD_W / 2 - C.MARGIN) / CELL_W), row = Math.floor((y + C.BOARD_H / 2 - C.MARGIN) / CELL_H);
+    if (col >= 0 && col < 9 && row >= 0 && row < 9) {
+      const f = 9 - col, rk = row + 1, sq = f + "abcdefghi"[row], p = pos.board.get(f + "," + rk);
+      if (p && p.side === pos.turn) { sel = sel && sel.from === "board" && sel.sq === sq ? null : { from: "board", sq }; show(); return; }
+      if (sel === null) return;
+      const head = sel.from === "board" ? sel.sq : sel.t + "*";
+      const c = legal.filter(m => m.startsWith(head) && m.slice(2, 4) === sq);
+      if (!c.length) { sel = null; show(); return; }
+      if (c.length === 2) { promoting = c.find(m => !m.endsWith("+")); openPop("pop-promote", "promote"); return; }
+      playInput(c[0]); return;
+    }
+    // 駒台: 手番の側の持駒を押すと選ぶ
+    const side = x >= C.BOARD_W / 2 && y >= C.BOARD_H / 2 - C.SIDE_H ? "b" : x <= -C.BOARD_W / 2 && y <= -C.BOARD_H / 2 + C.SIDE_H ? "w" : null;
+    if (side === null || side !== pos.turn || banno) { if (sel) { sel = null; show(); } return; }
+    const tb = handLayout(pos.hands.b).map(v => v[0]), tw = handLayout(pos.hands.w).map(v => v[0]);
+    const i = [...el("koma-isshiki").children].indexOf(e.target), j = i - pos.board.size;
+    const t = i < pos.board.size ? null : j < tb.length ? (side === "b" ? tb[j] : null) : (side === "w" ? tw[j - tb.length] : null);
+    if (!t) { if (sel) { sel = null; show(); } return; }
+    const letter = HAND_LETTER[t];
+    sel = sel && sel.from === "hand" && sel.t === letter ? null : (legal.some(m => m.startsWith(letter + "*")) ? { from: "hand", t: letter } : null);
+    show();
+  });
 
   // ---- 盤面編集 (駒箱は右の枠の場所に出す)
   //   駒箱の駒を押して選び、盤の升か駒台を押すと、そこに置く (駒台に置いた駒は、その駒台の側の持駒。成駒は生駒に戻る。玉は駒台に置けない)。
@@ -1614,34 +2043,58 @@ function main() {
       sfen() { return toSfen({ board, hands, turn }); } };
   })();
 
-  // ---- 対局の条件 (「対局」を押すと出す)。OK で、盤に出ている局面から対局を始める。
-  //   先後: 「固定」はどの局も同じ先後、「交互」は 1 局ごとに先後を入れ替える。対局数が 1 局のときは押せない (淡い色)。
+
+  // ---- ルール (対局者、形式、局後詰み探索)。OK で決める。キャンセルは何も変えない。
+  //   先後: 「固定」はどの局も同じ先後、「交互」は 1 局ごとに先後を入れ替える。対局数が 1 局のときは押せない。
+  //   局後詰み探索が「しない」のあいだは、範囲・1局面・無駄合除去は押せない。範囲が「おまかせ」のあいだは、何手前の欄は押せない。
+  let tmp = null;
   function settingsValid() {
-    const m = intOf(sv("s-min"), 0, 99), s = intOf(sv("s-sec"), 0, 59), c = intOf(sv("s-coef"), 1, 9999), k = intOf(sv("s-count"), 1, 20);
-    return m !== null && s !== null && c !== null && k !== null && m * 60 + s >= 1;
+    const m = intOf(sv("s-min"), 0, 99), s = intOf(sv("s-sec"), 0, 59), cb = intOf(sv("s-coefb"), 1, 9999), cw = intOf(sv("s-coefw"), 1, 9999), k = intOf(sv("s-count"), 1, 20);
+    if (m === null || s === null || cb === null || cw === null || k === null || m * 60 + s < 1) return false;
+    if (!tmp.tsumi) return true;
+    const tm = intOf(sv("t-min"), 0, 99), ts = intOf(sv("t-sec"), 0, 59), nb = intOf(sv("t-back"), 0, 999);
+    return tm !== null && ts !== null && tm * 60 + ts >= 1 && (tmp.tsAuto || nb !== null);
   }
-  const paintSet = () => { for (const b of document.querySelectorAll("#pop-set .eng")) b.classList.toggle("sel", cfg[b.dataset.side] === b.dataset.eng);
-    el("s-fix").classList.toggle("sel", !cfg.swap); el("s-swap").classList.toggle("sel", cfg.swap); paint(); };
-  for (const b of document.querySelectorAll("#pop-set .eng")) b.onclick = () => { cfg[b.dataset.side] = b.dataset.eng; paintSet(); };
-  el("s-fix").onclick = () => { cfg.swap = false; paintSet(); };
-  el("s-swap").onclick = () => { cfg.swap = true; paintSet(); };
-  for (const id of ["s-min", "s-sec", "s-coef", "s-count"]) el(id).oninput = paint;
-  el("a-play").onclick = async () => { stopPlay(); await begin("a-play"); modal = "set";
-    el("s-min").value = pad(cfg.min, 2); el("s-sec").value = pad(cfg.sec, 2); el("s-coef").value = String(cfg.coef); el("s-count").value = String(cfg.count);
-    center(el("pop-set")); paintSet(); };
-  el("s-cancel").onclick = () => finish("a-play");
-  el("s-ok").onclick = () => { if (!settingsValid()) return;
-    cfg.min = Number(sv("s-min")); cfg.sec = Number(sv("s-sec")); cfg.coef = Number(sv("s-coef")); cfg.count = Number(sv("s-count")); COEF = cfg.coef;
-    unlock(); closeAll(); runSeries(toSfen(posAt(rec(), n))); };
+  function paintSet() {
+    for (const b of document.querySelectorAll("#pop-set .eng")) b.classList.toggle("sel", tmp[b.dataset.side] === b.dataset.eng);
+    const multi = (intOf(sv("s-count"), 1, 20) || 0) >= 2;
+    el("s-fix").disabled = !multi; el("s-swap").disabled = !multi;
+    el("s-fix").classList.toggle("sel", !tmp.swap); el("s-swap").classList.toggle("sel", tmp.swap);
+    el("t-off").classList.toggle("sel", !tmp.tsumi); el("t-on").classList.toggle("sel", tmp.tsumi);
+    for (const id of ["t-auto", "t-found", "t-min", "t-sec", "u-off", "u-on"]) el(id).disabled = !tmp.tsumi;
+    el("t-back").disabled = !tmp.tsumi || tmp.tsAuto;
+    el("t-auto").classList.toggle("sel", tmp.tsAuto); el("t-found").classList.toggle("sel", !tmp.tsAuto);
+    el("u-off").classList.toggle("sel", !tmp.muda); el("u-on").classList.toggle("sel", tmp.muda);
+    for (const e of document.querySelectorAll("#pop-set .sub")) e.classList.toggle("dim", !tmp.tsumi);
+    el("u-back").classList.toggle("dim", !tmp.tsumi || tmp.tsAuto);
+    el("s-ok").disabled = !settingsValid();
+  }
+  el("j-rule").onclick = () => { tmp = { ...cfg };
+    el("s-min").value = pad(cfg.min, 2); el("s-sec").value = pad(cfg.sec, 2); el("s-coefb").value = String(cfg.coefB); el("s-coefw").value = String(cfg.coefW);
+    el("s-count").value = String(cfg.count); el("t-back").value = String(cfg.tsBack); el("t-min").value = pad(cfg.tsMin, 2); el("t-sec").value = pad(cfg.tsSec, 2);
+    openPop("pop-set", "set"); };
+  for (const b of document.querySelectorAll("#pop-set .eng")) b.onclick = () => { tmp[b.dataset.side] = b.dataset.eng; paintSet(); };
+  const tog = (id, k, v) => { el(id).onclick = () => { tmp[k] = v; paintSet(); }; };
+  tog("s-fix", "swap", false); tog("s-swap", "swap", true); tog("t-off", "tsumi", false); tog("t-on", "tsumi", true);
+  tog("t-auto", "tsAuto", true); tog("t-found", "tsAuto", false); tog("u-off", "muda", false); tog("u-on", "muda", true);
+  for (const id of ["s-min", "s-sec", "s-coefb", "s-coefw", "s-count", "t-back", "t-min", "t-sec"]) el(id).oninput = paintSet;
+  el("s-cancel").onclick = () => finish();
+  el("s-ok").onclick = () => { if (!settingsValid()) return; const before = cfgKey();
+    Object.assign(cfg, { b: tmp.b, w: tmp.w, swap: tmp.swap, tsumi: tmp.tsumi, tsAuto: tmp.tsAuto, muda: tmp.muda,
+      min: Number(sv("s-min")), sec: Number(sv("s-sec")), coefB: Number(sv("s-coefb")), coefW: Number(sv("s-coefw")), count: Number(sv("s-count")) });
+    if (cfg.tsumi) { cfg.tsMin = Number(sv("t-min")); cfg.tsSec = Number(sv("t-sec")); if (!cfg.tsAuto) cfg.tsBack = Number(sv("t-back")); }
+    decided(before); finish(); };
 
   // ---- 対局
   //   2 つのエンジンは、同じ局面を同時に考える。手番の側は「go btime 0 wtime 0 byoyomi (1 手の時間)」で指す。手番でない側は「go infinite」で読み、
   //   手番の側が指したら「stop」で止める。どちらの候補手 (MultiPV 3) も、その局面の記録に残す。
+  //   指定手順のあいだは、エンジンが選んだ手の代わりに指定の手を指す (考えるのも、候補手を記録に残すのも、ほかの手と同じ)。
   //   終局: 投了 (bestmove resign)、入玉勝ち (bestmove win)、千日手 (同じ局面が 4 回)、連続王手の千日手 (王手をかけ続けた側の負け。KIF では手番の側から見た 反則勝ち／反則負け)、中断。
+  //   中断したあとの「再開」は、中断した局面 (詰み探索の途中なら、その局面の詰み探索) から、同じ対局条件で続ける。連続対局なら残りの局も指す。
   let inst = [null, null];                                          // 第 1 局の先手・後手のエンジン (交互のときは局ごとに先後を入れ替える)
   let clock = null;
-  async function ensureEngines() {
-    const want = [cfg.b, cfg.w];
+  async function ensureEngines(C) {
+    const want = [C.b, C.w];
     const need = want.map((name, i) => !inst[i] || inst[i].name !== name);
     if (!need.some(x => x)) return;
     starting = { t0: Date.now() }; panel();
@@ -1650,32 +2103,49 @@ function main() {
     catch (e) { inst.forEach(x => x && x.quit()); inst = [null, null]; throw e; }
     finally { starting = null; }
   }
-  async function runSeries(startSfen) {
-    series = { planned: cfg.count, startedAt: new Date(), playing: true, abort: false };
-    games = [newRecord(startSfen, { b: cfg.b, w: cfg.w })]; gi = 0; n = 0; fromSeries = true;
-    clock = setInterval(() => { if (live || starting) panel(); }, 200);
+  el("a-play").onclick = () => { if (!enabled("a-play")) return; stopPlay(); unlock(); runSeries(resumable()); };
+  async function runSeries(resume) {
+    if (!resume) {
+      series = { cfg: JSON.parse(cfgKey()), key: cfgKey(), planned: cfg.count, startedAt: new Date(), g: 0, phase: "play", tsumiAt: null };
+      series.games = [newRecord(cfg.start, { b: cfg.b, w: cfg.w })];
+    }
+    const C = series.cfg;
+    games = series.games; series.playing = true; series.abort = false; series.interrupted = false; fromSeries = true;
+    gi = Math.min(series.g, games.length - 1); n = rec().moves.length;
+    clock = setInterval(() => { if (live || starting || tlive) { el("cap").textContent = caption(); if (mode !== "edit") panel(); } }, 200);
     show();
     let failed = null;
-    try { await ensureEngines(); } catch (e) { failed = e; }
+    try { await ensureEngines(C); } catch (e) { failed = e; }
     if (failed) {
-      clearInterval(clock); clock = null; series.playing = false; fromSeries = false;
-      for (const side of ["w", "b"]) SIDE[side].st.textContent = "エンジンを起動できません";
-      console.error(failed); paint(); end("a-play"); return;
+      clearInterval(clock); clock = null; series.playing = false; series.interrupted = resume;
+      show(); for (const side of ["w", "b"]) SIDE[side].st.textContent = "エンジンを起動できません";
+      console.error(failed); return;
     }
-    for (let g = 0; g < cfg.count && !series.abort; g++) {
-      const swap = cfg.swap && g % 2 === 1, eb = swap ? inst[1] : inst[0], ew = swap ? inst[0] : inst[1];
-      if (g > 0) games.push(newRecord(startSfen, { b: eb.name, w: ew.name }));
-      gi = games.length - 1; n = 0; show();
-      await playGame(games[gi], { b: eb, w: ew });
+    inst[0].coef = C.coefB; inst[1].coef = C.coefW;
+    while (series.g < C.count && !series.abort) {
+      const g = series.g, swap = C.swap && g % 2 === 1, eb = swap ? inst[1] : inst[0], ew = swap ? inst[0] : inst[1];
+      if (!games[g]) games.push(newRecord(C.start, { b: eb.name, w: ew.name }));
+      gi = g;
+      if (series.phase === "play") {
+        await playGame(games[g], { b: eb, w: ew }, C);
+        const r = games[g]; if (r.result && r.result.word === "中断") break;   // 中断した局は、再開でその局面から続ける
+        series.phase = "tsumi"; series.tsumiAt = null;                // 終局した局は、再開しても指し直さない
+      }
+      if (C.tsumi) { await tsumiGame(games[g], C); if (series.abort && series.tsumiAt !== null) break; }   // 詰み探索の途中で中断したら、再開でその局面から
+      series.g += 1; series.phase = "play"; series.tsumiAt = null;
     }
     clearInterval(clock); clock = null;
-    series.playing = false; live = null; show(); end("a-play");
+    series.playing = false; live = null; tlive = null;
+    if (series.abort) series.interrupted = true;
+    show();
   }
-  async function playGame(r, eng) {
+  async function playGame(r, eng, C) {
     for (const e of [eng.b, eng.w]) { e.send("usinewgame"); e.onInfo = later; }
-    const limit = (cfg.min * 60 + cfg.sec) * 1000;
-    const keys = [sfenKey(r.start)], checks = [];                  // 局面ごとの同一局面の印と、手ごとの「指したあと相手に王手がかかっているか」
-    r.startedAt = new Date();
+    const limit = (C.min * 60 + C.sec) * 1000;
+    if (r.result && r.result.word === "中断") r.result = null;     // 再開: 中断した局を、そのまま続ける (棋譜は 1 局のまま)
+    const bs = boardsOf(r), keys = bs.map(p => sfenKey(toSfen(p)));   // 局面ごとの同一局面の印と、手ごとの「指したあと相手に王手がかかっているか」
+    const checks = bs.slice(1).map(p => TS.inCheck(TS.parse(toSfen(p)), p.turn));
+    if (!r.moves.length) r.startedAt = new Date();
     while (true) {
       if (series.abort) { r.result = { word: "中断", ms: 0 }; break; }   // 前の手を指し終えたところで「中断」が押されていた
       const i = r.moves.length, pos = posAt(r, i), turn = pos.turn, other = turn === "b" ? "w" : "b", prev = i ? r.moves[i - 1].slice(2, 4) : null;
@@ -1688,12 +2158,14 @@ function main() {
       const bm = await eng[turn].go("go btime 0 wtime 0 byoyomi " + limit);
       const ms = performance.now() - t0;
       eng[other].send("stop"); await wait;
-      r.analysis[i] = { [turn]: candsOf(eng[turn].info, pos, prev), [other]: candsOf(eng[other].info, pos, prev) };
+      r.analysis[i] = { [turn]: candsOf(eng[turn].info, pos, prev, eng[turn].coef), [other]: candsOf(eng[other].info, pos, prev, eng[other].coef) };
       live = null;
       if (series.abort) { r.result = { word: "中断", ms }; break; }
-      if (bm === "resign" || !bm || bm === "(none)") { r.result = { word: "投了", ms }; break; }
-      if (bm === "win") { r.result = { word: "入玉勝ち", ms }; break; }
-      applyMove(pos, bm); r.moves.push(bm); r.times.push(ms); r._boards = null;
+      let mv = bm;
+      if (i < C.spec.length) mv = C.spec[i];                        // 指定手順のあいだは、指定の手を指す
+      else if (bm === "resign" || !bm || bm === "(none)") { r.result = { word: "投了", ms }; break; }
+      else if (bm === "win") { r.result = { word: "入玉勝ち", ms }; break; }
+      applyMove(pos, mv); r.moves.push(mv); r.times.push(ms); r._boards = null;
       const key = sfenKey(toSfen(pos)); keys.push(key);
       checks.push(TS.inCheck(TS.parse(toSfen(pos)), pos.turn));
       n = r.moves.length; show(); ding();
@@ -1709,8 +2181,46 @@ function main() {
     for (const e of [eng.b, eng.w]) e.onInfo = null;
     n = r.moves.length; show();
   }
+
+  // ---- 局後詰み探索 (KomoringHeights)。1 局終わるごとに、範囲の局面を初めから順に探す。詰みが無いと分かった局面は、すぐ次へ。
+  //   範囲: おまかせ = lishogi の区切りで終盤の入口から終局まで (終盤が無ければ中盤の入口から、それも無ければ開始局面から)。
+  //         詰み発見の N 手前から = 対局者のエンジンが初めて詰みを読んだ局面の N 手前から終局まで (開始局面より前には戻らない)。どちらのエンジンも詰みを読まなかった局は、探さない。
+  //   見つかった詰みは、その局面の 7 行目のコメントにする。無駄合除去が「する」なら、読み筋に合駒があれば無駄合を除いた手順にする。
+  function tsumiFrom(r, C) {
+    if (C.tsAuto) { const { mid, end: fin } = divide(boardsOf(r).map(p => p.board)); return fin ?? mid ?? 0; }
+    for (let i = 0; i <= r.moves.length; i++) { const a = r.analysis[i];
+      if (a && ["b", "w"].some(s => (a[s] || []).some(c => c.val.startsWith("mate")))) return Math.max(0, i - C.tsBack); }
+    return null;
+  }
+  async function tsumiGame(r, C) {
+    let from = series.tsumiAt;
+    if (from === null) from = tsumiFrom(r, C);
+    if (from === null) return;
+    const limit = (C.tsMin * 60 + C.tsSec) * 1000;
+    for (let i = from; i <= r.moves.length; i++) {
+      series.tsumiAt = i;
+      if (series.abort) return;
+      const pos = posAt(r, i), sfen = toSfen(pos), prev = i ? r.moves[i - 1].slice(2, 4) : null;
+      tlive = { rec: r, i, t0: Date.now() }; n = i; show();
+      try {
+        KH.setDeadline(Date.now() + limit);
+        const res = await KH.solve(sfen, limit);
+        let pv = res.kind === "mate" ? res.pv : null;
+        if (pv && C.muda) pv = await removeMuda(sfen, pv);
+        if (pv) { const a = r.analysis[i] || (r.analysis[i] = { b: [], w: [] }); a.tsumi = ki2Line(pos, prev, pv); }
+      } catch (e) {
+        tlive = null;
+        if (series.abort || e.message === "stop") return;
+        console.error(e); el("cap").textContent = "詰み探索を始められません"; await new Promise(res => setTimeout(res, 2000)); break;
+      }
+      tlive = null;
+    }
+    series.tsumiAt = null; n = r.moves.length; show();
+  }
   el("a-stop").onclick = () => { if (!series || !series.playing) return; series.abort = true;
-    if (live) for (const e of [live.eng.b, live.eng.w]) e.send("stop"); paint(); };
+    if (live) for (const e of [live.eng.b, live.eng.w]) e.send("stop");
+    if (tlive) KH.stop();
+    paint(); };
 
   // ---- 棋譜出力: YYYYMMDD_hhmmss_<第 1 局の先手>-<第 1 局の後手>.kifu。2 局以上は、全局を 1 つのファイルにして、名前の最後に _NN局 を付ける。
   el("a-out").onclick = run("a-out", () => { if (!fromSeries || !series) return;
