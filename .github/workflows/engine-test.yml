@@ -1,0 +1,23 @@
+name: engine-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  usi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: tuyouraou-11micro (Linux)
+        working-directory: shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa
+        run: |
+          chmod +x tuyouraou-11micro
+          (printf 'usi\nisready\nposition startpos\ngo byoyomi 3000\n'; sleep 6; printf 'quit\n') | ./tuyouraou-11micro
+
+      - name: tuyouraou-11mini (Linux)
+        working-directory: shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa
+        run: |
+          chmod +x tuyouraou-11mini
+          (printf 'usi\nisready\nposition startpos\ngo byoyomi 3000\n'; sleep 6; printf 'quit\n') | ./tuyouraou-11mini
