@@ -34,18 +34,26 @@ CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-
   95% 信頼区間は、1 局ごとの得点の標準誤差から p の区間を出し、同じ式でレーティング差に直したもの。
   p が 0 か 1 のとき (一方が 1 局も得点していない) は、差は求められない。
 
-必要なパッケージ (python-shogi) は無ければ起動時に pip で自動導入する。パスはすべてカレントフォルダからの相対パス。
+必要なパッケージ (cshogi) は無ければ起動時に pip で自動導入する。パスはすべてカレントフォルダからの相対パス。
 
 版:
   - 2026-12-08.1 [追加] 初版。
+  - 2026-12-08.2 [修正] GitHub Actions の上で、pip で python-shogi を入れたあとの読み込みが ModuleNotFoundError で止まった。
+                 pip が、起動したときには無かった利用者用の置き場所 (~/.local) に入れたため。入れたあと、その置き場所を
+                 読み込む場所に足す。
+  - 2026-12-08.3 [変更] 盤の判定 (合法手、王手、千日手の局面、入玉宣言の点数) と CSA の指し手を、python-shogi から
+                 cshogi に替える (プロジェクトで盤の判定に使うと決めているライブラリ)。千日手は、盤・手番・持駒が
+                 同じ局面の出現回数を自分で数える。
 """
 from __future__ import annotations
 
 import argparse
+import importlib
 import math
 import os
 import queue
 import re
+import site
 import subprocess
 import sys
 import threading
@@ -53,7 +61,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-08.1"
+SCRIPT_VERSION = "2026-12-08.3"
 
 # ---------------------------------------------------------------- 定数
 ENGINE_DIR = Path("shogi") / "engine"
@@ -70,9 +78,9 @@ STOP_GRACE = 30.0                     # 指定の時間を過ぎても bestmove 
 DEAD_GRACE = 10.0                     # stop を送ってから、エンジンが止まったとみなすまでの秒数
 JST = timezone(timedelta(hours=9))
 
-REQUIRED = {"shogi": "python-shogi"}
+REQUIRED = {"cshogi": "cshogi"}
 
-shogi = None                          # ensure_packages の後に読み込む
+cshogi = None                         # ensure_packages の後に読み込む
 
 
 def ensure_packages(required=REQUIRED):
@@ -86,12 +94,16 @@ def ensure_packages(required=REQUIRED):
     if missing:
         print("足りないパッケージを入れます:", " ".join(missing), flush=True)
         subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+        importlib.invalidate_caches()
+        if site.ENABLE_USER_SITE and site.getusersitepackages() not in sys.path:
+            site.addsitedir(site.getusersitepackages())     # pip が今作ったばかりの置き場所を、読み込む場所に足す
 
 
-def load_shogi():
-    global shogi
-    import shogi as _shogi
-    shogi = _shogi
+def load_cshogi():
+    global cshogi, BIG
+    import cshogi as _cshogi
+    cshogi = _cshogi
+    BIG = {cshogi.BISHOP, cshogi.ROOK, cshogi.PROM_BISHOP, cshogi.PROM_ROOK}
 
 
 # ---------------------------------------------------------------- 進捗
@@ -323,27 +335,30 @@ def parse_info(line: str) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- 盤 (python-shogi) と CSA
+# ---------------------------------------------------------------- 盤 (cshogi) と CSA
 
-CSA_PIECE = {1: "FU", 2: "KY", 3: "KE", 4: "GI", 5: "KI", 6: "KA", 7: "HI", 8: "OU",
-             9: "TO", 10: "NY", 11: "NK", 12: "NG", 13: "UM", 14: "RY"}
-BIG = {6, 7, 13, 14}                  # 大駒 (入玉宣言で 5 点)
-
-
-def csa_square(usi_sq: str) -> str:
-    return usi_sq[0] + str(ord(usi_sq[1]) - ord("a") + 1)
+# 大駒 (入玉宣言で 5 点): 盤上の駒の種類と、持駒の並び (歩 香 桂 銀 金 角 飛) の番号
+BIG = None                            # load_cshogi で決める
+BIG_HAND = (5, 6)                     # 持駒の角、飛
 
 
-def csa_move(board, usi: str) -> str:
-    """board で usi を指したときの CSA の指し手 (board はまだ動かさない)。"""
-    sign = "+" if board.turn == shogi.BLACK else "-"
-    move = shogi.Move.from_usi(usi)
-    if move.drop_piece_type:
-        return sign + "00" + csa_square(usi[2:4]) + CSA_PIECE[move.drop_piece_type]
-    piece = board.piece_type_at(move.from_square)
-    if move.promotion:
-        piece = shogi.PIECE_PROMOTED[piece]
-    return sign + csa_square(usi[0:2]) + csa_square(usi[2:4]) + CSA_PIECE[piece]
+def position_key(board) -> str:
+    """千日手を数えるための局面 (盤、手番、持駒)。SFEN から手数を除いたもの。"""
+    return " ".join(board.sfen().split()[:3])
+
+
+def to_move(board, usi: str) -> int:
+    """usi を board で指せる手にする。指せない手なら 0。"""
+    try:
+        move = board.move_from_usi(usi)
+    except Exception:
+        return 0
+    return move if move and board.is_legal(move) else 0
+
+
+def csa_move(board, move: int) -> str:
+    """board で move を指したときの CSA の指し手 (board はまだ動かさない)。"""
+    return ("+" if board.turn == cshogi.BLACK else "-") + cshogi.move_to_csa(move)
 
 
 def csa_eval(info: dict, mover_is_black: bool):
@@ -366,16 +381,13 @@ def csa_eval(info: dict, mover_is_black: bool):
 
 def csa_pv(board_after, pv_after: list) -> str:
     """指した手のあとに続く読み筋を CSA の指し手で並べる (指せない手が来たらそこで切る)。"""
-    b = shogi.Board(board_after.sfen())
+    b = board_after.copy()
     out = []
     for usi in pv_after:
-        try:
-            move = shogi.Move.from_usi(usi)
-        except Exception:
+        move = to_move(b, usi)
+        if not move:
             break
-        if move not in b.legal_moves:
-            break
-        out.append(csa_move(b, usi))
+        out.append(csa_move(b, move))
         b.push(move)
     return " ".join(out)
 
@@ -383,23 +395,24 @@ def csa_pv(board_after, pv_after: list) -> str:
 def declaration_ok(board) -> tuple:
     """手番の側の入玉宣言が 27 点法 (CSA) の条件を満たすか。(結果, 理由)。"""
     side = board.turn
-    camp = (0, 1, 2) if side == shogi.BLACK else (6, 7, 8)
-    king = board.king_squares[side]
-    if king is None or king // 9 not in camp:
+    camp = (0, 1, 2) if side == cshogi.BLACK else (6, 7, 8)          # 段 (a = 0)
+    king = board.king_square(side)
+    if king % 9 not in camp:
         return False, "玉が敵陣に入っていない"
     if board.is_check():
         return False, "王手がかかっている"
     count = points = 0
     for sq in range(81):
-        if sq // 9 not in camp or sq == king:
+        if sq % 9 not in camp or sq == king:
             continue
-        p = board.piece_at(sq)
-        if p is not None and p.color == side:
-            count += 1
-            points += 5 if p.piece_type in BIG else 1
-    for ptype, n in board.pieces_in_hand[side].items():
-        points += n * (5 if ptype in BIG else 1)
-    need = 28 if side == shogi.BLACK else 27
+        p = board.piece(sq)
+        if p == cshogi.NONE or (p >= cshogi.WPAWN) != (side == cshogi.WHITE):
+            continue
+        count += 1
+        points += 5 if cshogi.piece_to_piece_type(p) in BIG else 1
+    for i, n in enumerate(board.pieces_in_hand[side]):
+        points += n * (5 if i in BIG_HAND else 1)
+    need = 28 if side == cshogi.BLACK else 27
     if count < 10:
         return False, f"敵陣の駒が {count} 枚 (10 枚以上が必要)"
     if points < need:
@@ -407,20 +420,20 @@ def declaration_ok(board) -> tuple:
     return True, f"敵陣の駒 {count} 枚、{points} 点"
 
 
-def repetition_result(board, hashes: list, checks: list):
+def repetition_result(keys: list, checks: list):
     """同じ局面が 4 回になったとき、(終局の記号, コメント) を返す。そうでなければ None。
-    hashes[i] は i 手目を指したあとの局面 (hashes[0] は開始局面)。
+    keys[i] は i 手目を指したあとの局面 (keys[0] は開始局面)。
     checks[i] は i 手目について (指した側, その手が王手だったか)。"""
-    if not board.is_fourfold_repetition():
+    now = len(keys) - 1
+    if keys.count(keys[now]) < 4:
         return None
-    now = len(hashes) - 1
-    first = hashes.index(hashes[now])          # この局面が最初に現れた手数
+    first = keys.index(keys[now])              # この局面が最初に現れた手数
     span = range(first + 1, now + 1)           # その次の手から今の手まで
-    for side in (shogi.BLACK, shogi.WHITE):
+    for side in (cshogi.BLACK, cshogi.WHITE):
         own = [i for i in span if checks[i][0] == side]
         if own and all(checks[i][1] for i in own):
-            loser = "+" if side == shogi.BLACK else "-"
-            who = "先手" if side == shogi.BLACK else "後手"
+            loser = "+" if side == cshogi.BLACK else "-"
+            who = "先手" if side == cshogi.BLACK else "後手"
             return (f"%{loser}ILLEGAL_ACTION",
                     f"' 連続王手の千日手 ({who}が王手を続けた。{first} 手目のあとと同じ局面が 4 回目)")
     return "%SENNICHITE", None
@@ -428,9 +441,9 @@ def repetition_result(board, hashes: list, checks: list):
 
 def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, progress, game_label: str) -> dict:
     """1 局を指す。CSA の本体 (指し手から終局まで) の行と、結果を返す。"""
-    board = shogi.Board()
+    board = cshogi.Board()
     moves, body = [], []
-    hashes, checks = [board.zobrist_hash()], [None]
+    keys, checks = [position_key(board)], [None]
     result = None                       # "black" / "white" / "draw" / None (中断)
     end = None
     for eng in (black, white):
@@ -440,8 +453,8 @@ def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, pr
         if ply > max_plies:
             end, result = "%MAX_MOVES", "draw"
             break
-        eng = black if board.turn == shogi.BLACK else white
-        mover_black = board.turn == shogi.BLACK
+        eng = black if board.turn == cshogi.BLACK else white
+        mover_black = board.turn == cshogi.BLACK
         progress.set_note(f"{game_label} {ply} 手目 ({eng.name})")
         try:
             best, info, spent = eng.think(moves, movetime_ms)
@@ -460,16 +473,12 @@ def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, pr
             else:
                 end, result = "%ILLEGAL_MOVE", ("white" if mover_black else "black")
             break
-        try:
-            move = shogi.Move.from_usi(best)
-            legal = move in board.legal_moves
-        except Exception:
-            legal = False
-        if not legal:
+        move = to_move(board, best)
+        if not move:
             body.append(f"' 反則: 指せない手 {best}")
             end, result = "%ILLEGAL_MOVE", ("white" if mover_black else "black")
             break
-        body.append(csa_move(board, best))
+        body.append(csa_move(board, move))
         board.push(move)
         moves.append(best)
         body.append(f"T{spent:.3f}")
@@ -484,9 +493,9 @@ def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, pr
             if "nodes" in info:
                 line += f" #{info['nodes']}"
             body.append(line)
-        hashes.append(board.zobrist_hash())
-        checks.append((shogi.BLACK if mover_black else shogi.WHITE, board.is_check()))
-        rep = repetition_result(board, hashes, checks)
+        keys.append(position_key(board))
+        checks.append((cshogi.BLACK if mover_black else cshogi.WHITE, board.is_check()))
+        rep = repetition_result(keys, checks)
         if rep is not None:
             end, comment = rep
             if comment:
@@ -730,7 +739,7 @@ def parse_args(argv):
 def main(argv=None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     ensure_packages()
-    load_shogi()
+    load_cshogi()
     return cmd_play(args) if args.cmd == "play" else cmd_summary(args)
 
 
