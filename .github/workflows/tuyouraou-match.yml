@@ -1,0 +1,69 @@
+# つようら王11micro と 11mini の対局。10 本のジョブで同時に指し、最後のジョブで集計する。
+# 結果 (全部の CSA と summary.txt) は、実行結果のページのアーティファクト "result" からダウンロードする。
+# 集計は、実行結果のページの要約にも出る。
+name: tuyouraou-match
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "1 手の秒数"
+        required: true
+        default: "1"
+      games:
+        description: "総局数 (10 本のジョブに分ける。1 本の局数は偶数に切り上げる)"
+        required: true
+        default: "400"
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+            shogi/engine/tuyouraou-11micro-linux
+            shogi/engine/tuyouraou-11mini-linux
+      - name: 対局
+        env:
+          MOVE_SECONDS: ${{ inputs.seconds }}
+          TOTAL_GAMES: ${{ inputs.games }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          chmod +x shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa/tuyouraou-11micro
+          chmod +x shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa/tuyouraou-11mini
+          python3 .github/workflows/tuyouraou_match.py play --shard "$SHARD" --shards 10 \
+            --games "$TOTAL_GAMES" --seconds "$MOVE_SECONDS" --out match_out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: csa-s${{ matrix.shard }}
+          path: match_out/
+          retention-days: 1
+
+  summary:
+    needs: play
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: csa-s*
+          path: result
+          merge-multiple: true
+      - name: 集計
+        run: python3 .github/workflows/tuyouraou_match.py summary --in result --out result/summary.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result
+          path: result/
