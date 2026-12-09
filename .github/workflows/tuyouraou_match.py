@@ -12,7 +12,8 @@
 play: 総局数 --games を --shards 本のジョブに分けたうちの、--shard 番目のジョブの分を指す。
   - 1 本のジョブの局数は、総局数 ÷ ジョブ数 を切り上げ、さらに偶数に切り上げた数 (先後を同じ数にするため)。
   - 局ごとに先後を入れ替える (1 局目は micro が先手)。開始局面は平手。定跡は使わない。
-  - 1 手の時間は go movetime (--seconds 秒)。エンジンが考えている間、相手のエンジンは考えない (先読みなし)。
+  - 1 手の制限は、--seconds のときは go movetime (秒数)、--nodes のときは go nodes (ノード数)。どちらか一方を指定する。
+    エンジンが考えている間、相手のエンジンは考えない (先読みなし)。
   - 1 局ずつ CSA ファイル (V3.0) を --out に書く。名前は sNN_gNNN_先手_後手.csa (ジョブの番号と局の番号で一意)。
   - 引き分けの手数は --plies 手 (既定 320)。この手数を指し終えたら %MAX_MOVES。エンジンにも MaxMovesToDraw で同じ手数を伝える。
   - 千日手 (同じ局面が 4 回) は %SENNICHITE。そのうち一方が王手を続けていたときは、王手をした側の反則負け
@@ -20,12 +21,14 @@ play: 総局数 --games を --shards 本のジョブに分けたうちの、--sh
     内容をコメントに書く)。
   - 入玉宣言 (bestmove win) は 27 点法で確かめる。条件を満たせば %KACHI、満たさなければ %ILLEGAL_MOVE (理由はコメント)。
   - ジョブには 6 時間の上限がある。--stop-minutes 分 (既定 330) を超えそうなら、次の局を始めずに終える
-    (それまでの局は残る)。
+    (それまでの局は残る)。秒でもノードでも同じ (経過時間と、それまででいちばん長かった局の時間で決める)。
 summary: --in の下にある CSA を全部読み、勝敗、得点率、レーティング差と 95% 信頼区間を --out に書き、画面にも出す。
   環境変数 GITHUB_STEP_SUMMARY があれば (GitHub Actions の中)、同じ内容を実行結果のページの要約にも書く。
 
 CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-shogi.org/protocol/record_v3.html):
   'CSA encoding=UTF-8 / V3.0 / N+ / N- / $START_TIME / $END_TIME / $TIME / $MAX_MOVES / $JISHOGI / PI / + のあと、
+  (--nodes のときは $TIME を書かず、その場所に $NOTE:1手 N ノード (go nodes) と書く。CSA V3.0 に
+  ノード数の制限を書く欄は無いので、仕様にある自由記述の欄 $NOTE を使う。)
   指し手の行、T の行 (その手に使った秒数。小数 3 桁まで)、'** の行 (評価値、読み筋、#ノード数) を手ごとに書く。
   評価値は先手から見た整数。詰みの評価値は ±(32000 − 詰みまでの手数) で書く (32000 はやねうら王の詰みの値)。
   読み筋は、指した手のあとに続く手順 (相手の手から)。終局は % の行。
@@ -44,6 +47,8 @@ CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-
   - 2026-12-08.3 [変更] 盤の判定 (合法手、王手、千日手の局面、入玉宣言の点数) と CSA の指し手を、python-shogi から
                  cshogi に替える (プロジェクトで盤の判定に使うと決めているライブラリ)。千日手は、盤・手番・持駒が
                  同じ局面の出現回数を自分で数える。
+  - 2026-12-09.1 [追加] play に --nodes (go nodes) を足す。--seconds とどちらか一方を指定する。--seconds のときの
+                 動作と CSA は変えない。--nodes のときの CSA は $TIME の代わりに $NOTE に制限を書く。
 """
 from __future__ import annotations
 
@@ -61,7 +66,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-08.3"
+SCRIPT_VERSION = "2026-12-09.1"
 
 # ---------------------------------------------------------------- 定数
 ENGINE_DIR = Path("shogi") / "engine"
@@ -76,6 +81,9 @@ HASH_MB = 1024                        # エンジンの既定値と同じ
 MATE_VALUE = 32000                    # やねうら王の詰みの値
 STOP_GRACE = 30.0                     # 指定の時間を過ぎても bestmove が来ないとき、stop を送るまでの秒数
 DEAD_GRACE = 10.0                     # stop を送ってから、エンジンが止まったとみなすまでの秒数
+SLOW_NPS = 100_000                    # --nodes のとき、bestmove を待つ時間の見積もりに使う遅めの nps (自分で決めた値。
+                                      # 2026-12-08 の GitHub の実行 #2 で、時間を 9 割以上使った手の nps の最小は
+                                      # mini 354,038、micro 634,125。その 3 分の 1 以下にした)
 JST = timezone(timedelta(hours=9))
 
 REQUIRED = {"cshogi": "cshogi"}
@@ -277,16 +285,22 @@ class Engine:
             if stop(line):
                 return
 
-    def think(self, moves: list, movetime_ms: int):
-        """局面を送って考えさせ、(bestmove, 最後の info の辞書, かかった秒数) を返す。"""
+    def think(self, moves: list, go: dict):
+        """局面を送って考えさせ、(bestmove, 最後の info の辞書, かかった秒数) を返す。
+        go は {"movetime": ミリ秒} か {"nodes": ノード数}。"""
         self.send("position startpos" + (" moves " + " ".join(moves) if moves else ""))
         start = time.monotonic()
-        self.send(f"go movetime {movetime_ms}")
+        if "nodes" in go:
+            self.send(f"go nodes {go['nodes']}")
+            expect = go["nodes"] / SLOW_NPS          # 考え終わるはずの秒数の、遅めの見積もり
+        else:
+            self.send(f"go movetime {go['movetime']}")
+            expect = go["movetime"] / 1000.0
         info = {}
         best = None
         stopped = False
         while best is None:
-            limit = movetime_ms / 1000.0 + (DEAD_GRACE if stopped else STOP_GRACE)
+            limit = expect + (DEAD_GRACE if stopped else STOP_GRACE)
             try:
                 for line in self._until(lambda s: s.startswith("bestmove"), limit):
                     if line.startswith("info ") and " pv " in line and " score " in line:
@@ -439,7 +453,7 @@ def repetition_result(keys: list, checks: list):
     return "%SENNICHITE", None
 
 
-def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, progress, game_label: str) -> dict:
+def play_game(black: Engine, white: Engine, go: dict, max_plies: int, progress, game_label: str) -> dict:
     """1 局を指す。CSA の本体 (指し手から終局まで) の行と、結果を返す。"""
     board = cshogi.Board()
     moves, body = [], []
@@ -457,7 +471,7 @@ def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, pr
         mover_black = board.turn == cshogi.BLACK
         progress.set_note(f"{game_label} {ply} 手目 ({eng.name})")
         try:
-            best, info, spent = eng.think(moves, movetime_ms)
+            best, info, spent = eng.think(moves, go)
         except EngineDead as exc:
             body.append(f"' 中断: {exc}")
             end, result = "%CHUDAN", None
@@ -510,14 +524,18 @@ def play_game(black: Engine, white: Engine, movetime_ms: int, max_plies: int, pr
 
 
 def csa_header(black_name: str, white_name: str, start: datetime, finish: datetime,
-               seconds: float, max_plies: int) -> list:
+               seconds, nodes, max_plies: int) -> list:
+    if nodes is not None:
+        limit = f"$NOTE:1手 {nodes} ノード (go nodes)"   # CSA V3.0 にノード数の欄は無い
+    else:
+        limit = f"$TIME:0+{seconds:g}+0"
     return ["'CSA encoding=UTF-8",
             "V3.0",
             f"N+{black_name}",
             f"N-{white_name}",
             f"$START_TIME:{start.strftime('%Y/%m/%d %H:%M:%S')}",
             f"$END_TIME:{finish.strftime('%Y/%m/%d %H:%M:%S')}",
-            f"$TIME:0+{seconds:g}+0",
+            limit,
             f"$MAX_MOVES:{max_plies}",
             "$JISHOGI:27",
             "PI",
@@ -540,10 +558,15 @@ def cmd_play(args) -> int:
             raise SystemExit(f"エンジンが見つからない: {path} (リポジトリのルートで実行してください)")
     games = shard_games(args.games, args.shards)
     threads = args.threads or os.cpu_count() or 1
-    movetime_ms = max(1, int(round(args.seconds * 1000)))
+    if args.nodes is not None:
+        go = {"nodes": args.nodes}
+        limit_text = f"1 手 {args.nodes} ノード"
+    else:
+        go = {"movetime": max(1, int(round(args.seconds * 1000)))}
+        limit_text = f"1 手 {args.seconds:g} 秒"
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"ジョブ {args.shard}/{args.shards}: {games} 局 (総局数 {args.games})、1 手 {args.seconds:g} 秒、"
+    print(f"ジョブ {args.shard}/{args.shards}: {games} 局 (総局数 {args.games})、{limit_text}、"
           f"Threads {threads}、USI_Hash {args.hash} MB、引き分け {args.plies} 手、"
           f"打ち切り {args.stop_minutes:g} 分", flush=True)
 
@@ -580,11 +603,12 @@ def cmd_play(args) -> int:
             progress.update(g, label)
             t0 = time.monotonic()
             start = datetime.now(JST)
-            game = play_game(black, white, movetime_ms, args.plies, progress, label)
+            game = play_game(black, white, go, args.plies, progress, label)
             finish = datetime.now(JST)
             longest = max(longest, time.monotonic() - t0)
             name = f"s{args.shard:02d}_g{g + 1:03d}_{black.name}_{white.name}.csa"
-            lines = csa_header(black.name, white.name, start, finish, args.seconds, args.plies) + game["body"]
+            lines = csa_header(black.name, white.name, start, finish, args.seconds, args.nodes,
+                               args.plies) + game["body"]
             with open(out / name, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
             played += 1
@@ -720,7 +744,9 @@ def parse_args(argv):
     p.add_argument("--shard", type=int, required=True, help="このジョブの番号 (1 から)")
     p.add_argument("--shards", type=int, required=True, help="ジョブの数")
     p.add_argument("--games", type=int, required=True, help="総局数 (全部のジョブの合計)")
-    p.add_argument("--seconds", type=float, required=True, help="1 手の秒数 (go movetime)")
+    limit = p.add_mutually_exclusive_group(required=True)
+    limit.add_argument("--seconds", type=float, help="1 手の秒数 (go movetime)")
+    limit.add_argument("--nodes", type=int, help="1 手のノード数 (go nodes)")
     p.add_argument("--out", required=True, help="CSA を書くフォルダ")
     p.add_argument("--plies", type=int, default=320, help="引き分けにする手数 (既定 320)")
     p.add_argument("--threads", type=int, default=0, help="エンジンの Threads (既定: CPU の数)")
@@ -733,6 +759,8 @@ def parse_args(argv):
     args = ap.parse_args(argv)
     if args.cmd == "play" and not (1 <= args.shard <= args.shards):
         ap.error("--shard は 1 から --shards の範囲")
+    if args.cmd == "play" and args.nodes is not None and not args.nodes >= 1:
+        ap.error(f"--nodes は 1 以上の整数 (渡された値: {args.nodes})")
     return args
 
 
