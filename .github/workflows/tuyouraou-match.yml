@@ -39,7 +39,7 @@ jobs:
           chmod +x shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa/tuyouraou-11micro
           chmod +x shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa/tuyouraou-11mini
           python3 .github/workflows/tuyouraou_match.py play --shard "$SHARD" --shards 10 \
-            --games "$TOTAL_GAMES" --seconds "$MOVE_SECONDS" --out match_out
+            --games "$TOTAL_GAMES" --seconds "$MOVE_SECONDS" --out "match_out/run${{ github.run_id }}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
