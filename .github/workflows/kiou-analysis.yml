@@ -1,0 +1,99 @@
+# 棋桜の KIF を、つようら王に 1 局面ずつ解析させる。同じ解析を何本かのマシンで流し、
+# マシンごとの結果と、それを平均した結果をレポートにまとめる。
+# KIF は実行するときの入力欄に貼り付ける。相手の名前は「対戦相手」に直してから貼り付けること。
+# Coralia と 対戦相手 以外の名前が残っていれば、解析を始めずに止まる (その名前はログに出さない)。
+# レポートは、実行結果のページの要約と、アーティファクト "report" (report.md と本ごとの JSON) に出る。
+name: kiou-analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      kif:
+        description: "棋桜の KIF (相手の名前は「対戦相手」に直してから貼り付ける)"
+        required: true
+      seconds:
+        description: "1 局面の秒数"
+        required: true
+        default: "1"
+      shards:
+        description: "同時に流す本数 (1〜20)"
+        required: true
+        default: "10"
+      engine:
+        description: "エンジン"
+        type: choice
+        options:
+          - micro
+          - mini
+        default: micro
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      shards: ${{ steps.check.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - name: KIF の確かめ
+        id: check
+        env:
+          KIF_TEXT: ${{ inputs.kif }}
+          SHARDS: ${{ inputs.shards }}
+        run: python3 .github/workflows/kiou_analyze.py check --shards "$SHARDS"
+
+  analyze:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.check.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+            shogi/engine/tuyouraou-11micro-linux
+            shogi/engine/tuyouraou-11mini-linux
+      - name: 解析
+        env:
+          KIF_TEXT: ${{ inputs.kif }}
+          SECONDS_PER_MOVE: ${{ inputs.seconds }}
+          ENGINE: ${{ inputs.engine }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          chmod +x shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa/tuyouraou-11micro
+          chmod +x shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa/tuyouraou-11mini
+          python3 .github/workflows/kiou_analyze.py analyze --shard "$SHARD" --engine "$ENGINE" \
+            --seconds "$SECONDS_PER_MOVE" --out "kiou_out/run${{ github.run_id }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kiou-s${{ matrix.shard }}
+          path: kiou_out/
+          retention-days: 1
+
+  report:
+    needs: [check, analyze]
+    if: always() && needs.check.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kiou-s*
+          path: result
+          merge-multiple: true
+      - name: レポート
+        run: python3 .github/workflows/kiou_analyze.py report --in result --out result/report.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: result/
