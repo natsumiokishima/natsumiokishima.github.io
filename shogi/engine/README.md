@@ -20,4 +20,4 @@ engine/
 | やねうら王 + つようら王11micro | 対局・検討用の将棋エンジン（やねうら王に評価関数を組み合わせたもの）。ブラウザー（WebAssembly）用 | 9.80git (c1b80eaa) | tuyouraou-11micro/9.80git-c1b80eaa/ | GPL-3.0 (エンジン)、MIT (評価関数) |
 | やねうら王 + つようら王11mini (Linux) | 対局・検討用の将棋エンジン（やねうら王に評価関数を組み合わせたもの）。Linux x86-64（AVX2）用 | 9.80git (c1b80eaa) | tuyouraou-11mini-linux/9.80git-c1b80eaa/ | GPL-3.0 (エンジン)、MIT (評価関数) |
 | やねうら王 + つようら王11micro (Linux) | 対局・検討用の将棋エンジン（やねうら王に評価関数を組み合わせたもの）。Linux x86-64（AVX2）用 | 9.80git (c1b80eaa) | tuyouraou-11micro-linux/9.80git-c1b80eaa/ | GPL-3.0 (エンジン)、MIT (評価関数) |
-| KomoringHeights (Linux) | 局面の詰み・不詰を df-pn+ で判定するエンジン。検討（`go`）と詰将棋解答（`go mate`）に対応。Linux x86-64（AVX2）用 | 1.1.0 (f1627f48) | komoring-heights-1.1.0-linux/1.1.0-f1627f48/ | GPL-3.0-only |
+| KomoringHeights (Linux) | 局面の詰み・不詰を df-pn+ で判定するエンジン。検討（`go`）と詰将棋解答（`go mate`）に対応。Linux x86-64（AVX2）用 | 1.1.0 (f1627f48) | komoring-heights-linux/1.1.0-f1627f48/ | GPL-3.0-only |
