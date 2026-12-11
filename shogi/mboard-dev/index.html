@@ -1443,7 +1443,7 @@ function main() {
   const MULTIPV = MB_LAYOUT.cand[4];                               // 一度に調べる変化の数 = 変化の枠の行数
   let root = start === null ? null : TS.parse(start);
   const posAt = prefix => prefix.reduce((p, t) => TS.apply(p, t), root);
-  let mudaRoots = [], busy = 0, found = null, ticket = 0, clock = null;   // mudaRoots: 無駄合除去を押した局面 (初手からの手を空白でつないだ文字列。開始局面は "")
+  let treeCount = 0, mudaRoots = [], busy = 0, found = null, ticket = 0, clock = null;   // mudaRoots: 無駄合除去を押した局面 (初手からの手を空白でつないだ文字列。開始局面は "")
   let lineN = [];                                                  // 無駄合除去の前の手順 (棋譜出力の「除去前」に使う。変化は altsCache の "N " の側に残っている)
   // mboard-dev: 無駄合除去を一度押したら、それから先に調べる局面は、どの局面でも、まず無駄合を除いて調べる (押した局面の前の局面や、ほかの変化に戻ったときも)
   const modeOf = prefix => mudaRoots.length > 0;
@@ -1589,7 +1589,7 @@ function main() {
   const work = async fn => {                                       // エンジンを使う仕事。待つあいだ「探索中 N秒」を出す (ボタンの見た目には触らない)
     const mine = ++ticket, t0 = Date.now();
     busy += 1; state("探索中 0秒");
-    if (clock === null) clock = setInterval(() => { if (busy) state("探索中 " + Math.floor((Date.now() - t0) / 1000) + "秒"); }, 1000);
+    if (clock === null) clock = setInterval(() => { if (busy) state("探索中 " + Math.floor((Date.now() - t0) / 1000) + "秒" + (treeCount ? "（" + treeCount + "局面）" : "")); }, 1000);
     try { return [await fn(), mine === ticket]; }
     catch (e) { if (e.message !== "stop" && e.message !== "timeout") { state("エンジンを起動できません"); console.error(e); } return [null, false]; }
     finally { busy -= 1; if (!busy) { clearInterval(clock); clock = null; } }
@@ -1630,9 +1630,21 @@ function main() {
     if (alts && fresh) paintCand(alts);
     else if (!busy) { const now = n >= moves.length ? [] : altsCache.get(keyOf(moves.slice(0, n))); if (now) paintCand(now); }
   };
+  // dev: 詰み探索で、無駄合を除いた詰将棋の木 (攻方は正解手、玉方はすべての受け) の全局面の変化を調べ終えておく。各変化は決まりどおりの手順に取り直し、その手順の途中の全局面を調べる。
+  //   結果は altsCache に入るので、あとで局面を進めても戻っても、エンジンは呼ばない。調べた数は window.mbTree に置く (確かめ用)。
+  //   同じ局面に戻る手順 (千日手の形の迂回) は、戻った局面から先を調べない (そこで木が無限に続くため)。
+  const posKey = p => TS.toSfen(p).split(" ").slice(0, 3).join(" ");
+  const repeats = prefix => { let p = root; const seen = new Set([posKey(p)]); for (const m of prefix) { p = TS.apply(p, m); const k = posKey(p); if (seen.has(k)) return true; seen.add(k); } return false; };
+  const expandAll = async t0 => { const seen = new Set(), stack = [[]]; let positions = 0, rows = 0, cut = 0; treeCount = 0;
+    while (stack.length) { const prefix = stack.pop(), k = prefix.join(" "); if (seen.has(k)) continue; seen.add(k);
+      if (repeats(prefix)) { cut += 1; continue; }
+      const alts = await altsAt(prefix); if (alts === null) throw new Error("stop"); positions += 1; rows += alts.length; treeCount = positions;
+      const follow = posAt(prefix).turn === root.turn ? alts.slice(0, 1) : alts;   // 攻方の手番は正解手 (いちばん上) の先だけ、玉方の手番はすべての受けの先を調べる
+      for (const a of follow) { await exactAlt(a, prefix); for (let i = a.line.length - 1; i > prefix.length; i--) stack.push(a.line.slice(0, i)); } }
+    window.mbTree = { positions, rows, cut, ms: Math.round(performance.now() - t0) }; treeCount = 0; };
   const search = async () => {
     stop(); found = null; setLine([]); n = 0; show();
-    const [alts] = await work(() => altsAt([]));
+    const [alts] = await work(async () => { const t0 = performance.now(), r = await altsAt([]); if (r && r.length) await expandAll(t0); return r; });
     if (alts === null) { if (!el("m-cand").textContent.startsWith("エンジン")) el("m-cand").textContent = ""; return; }
     found = alts; buttons();
     if (!alts.length) { state("不詰"); return; }
@@ -1675,8 +1687,10 @@ function main() {
     L.push("+---------------------------+", "先手の持駒：" + kifHand(root.hands.b));
     if (root.turn === "w") L.push("後手番");
     L.push("手数----指手---------消費時間--", ...kifMoves(root, main, 0));
-    for (let k = main.length; k >= 1; k--) { const alts = altsCache.get(key(main.slice(0, k - 1))) || [];
-      for (const a of alts) if (a.move !== main[k - 1]) L.push("", "変化：" + k + "手", ...kifMoves(posAt(main.slice(0, k - 1)), a.line, k - 1)); }
+    // dev: 変化の中の変化も書く (調べ終えた局面のぶんだけ)。ある手順を書いたら、その手順の分かれ目を、後ろの手から順に書く。
+    const branches = (line, from) => { for (let k = line.length; k > from; k--) { const alts = altsCache.get(key(line.slice(0, k - 1))) || [];
+      for (const a of alts) if (a.move !== line[k - 1]) { L.push("", "変化：" + k + "手", ...kifMoves(posAt(line.slice(0, k - 1)), a.line, k - 1)); branches(a.line, k); } } };
+    branches(main, 0);
     return L.join("\r\n") + "\r\n";
   };
   const saveKifu = text => { const d = new Date(), z = v => String(v).padStart(2, "0");
