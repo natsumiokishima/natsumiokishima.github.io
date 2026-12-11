@@ -169,6 +169,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 <button id="m-in" class="mt" type="button">問題入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除去</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
 <div id="in-menu" class="mt inm" hidden><button id="in-kifu" type="button">棋譜取込</button><button id="in-edit" type="button">盤面編集</button></div>
 <div id="in-menu2" class="mt inm" hidden><button id="in-keep" type="button">このまま</button><button id="in-clear" type="button">クリア</button></div>
+<div id="kifu-menu" class="mt inm" hidden><button id="kifu-before" type="button">除去前</button><button id="kifu-after" type="button">除去後</button></div>
 <button id="ed-ok" class="mt eb" type="button" hidden disabled>OK</button><button id="ed-cancel" class="mt eb" type="button" hidden>キャンセル</button>
 <svg id="ed-mark" class="mt" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg>
 <input id="file" type="file" accept=".kif,.kifu,.csa,.sfen,.usi,.txt" hidden>
@@ -1355,7 +1356,7 @@ function main() {
     const NAV = ["b-first", "b-prev", "b-play", "b-next", "b-last"];
     const BUSY_LABEL = { "m-go": ["詰み探索", "中断"], "m-muda": ["無駄合除去", "中断"] };     // [ふだんの字, 処理の最中の字]
     let job = null, seq = 0;                                       // job = 処理の最中のボタンの id (無ければ null)
-    let facts = () => ({ position: false, moves: 0, mates: 0, aigoma: false, removed: false, modal: false, editOk: false });   // 画面の中身 (ページの側が教える)
+    let facts = () => ({ position: false, moves: 0, mates: 0, aigoma: false, modal: false, editOk: false });   // 画面の中身 (ページの側が教える)
     const cancel = {};                                             // ボタンごとの「処理を止める」やり方
     const enabled = (id, f) =>
       f.modal ? false :                                            // 棋譜取込・盤面編集のあいだは、下のボタンは全部押せない (押せるのは、その画面の OK・キャンセルなど)
@@ -1363,8 +1364,8 @@ function main() {
       id === "m-in" ? true :
       NAV.includes(id) ? f.moves > 0 :                             // 手順があれば動かせる
       id === "m-go" ? f.position :
-      id === "m-muda" ? job !== "m-go" && f.aigoma && !f.removed : // 手順に合駒が 1 つでもあれば押せる。除去が済んだあとは押せない
-      id === "m-kifu" ? job !== "m-go" && job !== "m-muda" && f.mates > 0 && (!f.aigoma || f.removed) : false;   // 合駒の無い手順なら探索のあと、合駒があれば除去のあと
+      id === "m-muda" ? job !== "m-go" && f.aigoma :              // いまの局面から先の手順・変化に合駒があり、その局面から先をまだ除去していなければ押せる
+      id === "m-kifu" ? job !== "m-go" && job !== "m-muda" && f.mates > 0 : false;   // 詰みが出れば押せる (無駄合除去の前でも後でも)
     const paint = () => { const f = facts();
       for (const id of [...NAV, "m-in", "m-go", "m-muda", "m-kifu"]) { const b = el(id);
         b.disabled = !enabled(id, f); b.classList.toggle("on", id === job);
@@ -1441,8 +1442,11 @@ function main() {
   const MULTIPV = MB_LAYOUT.cand[4];                               // 一度に調べる変化の数 = 変化の枠の行数
   let root = start === null ? null : TS.parse(start);
   const posAt = prefix => prefix.reduce((p, t) => TS.apply(p, t), root);
-  let mudaMode = false, busy = 0, found = null, ticket = 0, clock = null;
-  const altsCache = new Map(), bestCache = new Map(), keyOf = prefix => (mudaMode ? "M " : "N ") + prefix.join(" ");
+  let mudaRoots = [], busy = 0, found = null, ticket = 0, clock = null;   // mudaRoots: 無駄合除去を押した局面 (初手からの手を空白でつないだ文字列。開始局面は "")
+  let lineN = [];                                                  // 無駄合除去の前の手順 (棋譜出力の「除去前」に使う。変化は altsCache の "N " の側に残っている)
+  // prefix まで進めた局面が、無駄合除去を押した局面か、その先の局面か (そうなら、そこから先は無駄合を除いて調べる)
+  const modeOf = prefix => { const t = prefix.join(" "); return mudaRoots.some(r => r === "" || t === r || t.startsWith(r + " ")); };
+  const altsCache = new Map(), bestCache = new Map(), keyOf = (prefix, mm = modeOf(prefix)) => (mm ? "M " : "N ") + prefix.join(" ");
   const clearCache = () => { altsCache.clear(); bestCache.clear(); };
   // -- 仮の手順 (並べる前の下調べ)。手数は正しいが、同じ手数の手が複数あるときにどれを通るかは、エンジンの返した順のまま。
   // 無駄合を除いた手順 (攻方の手番の局面から)
@@ -1476,8 +1480,8 @@ function main() {
   const mates = async pos => { const res = await solveAt(pos);
     return res.kind !== "mate" ? [] : [...new Set([res.pv[0], ...res.multi.filter(x => x.mate > 0).map(x => x.pv[0])])]; };
   // 王手のあとの局面 q (玉方の手番) から詰みまでの手数。詰まない受けがあれば null。
-  async function lenAfterCheck(q) {
-    if (mudaMode) { const L = await MUDA.convAfterCheck(q); return L === null ? null : 2 * L; }
+  async function lenAfterCheck(q, mm) {
+    if (mm) { const L = await MUDA.convAfterCheck(q); return L === null ? null : 2 * L; }
     let best = 0;
     for (const d of TS.moves(q)) { const r = await KH.solve(TS.toSfen(TS.apply(q, d)), 1); if (r.kind !== "mate") return null; best = Math.max(best, 1 + r.pv.length); }
     return best;
@@ -1486,77 +1490,77 @@ function main() {
   //   m0・L0 は、エンジンが 1 本で返した手と、その手を指したあとの手数 (無駄合除去のあとは使わない)。
   //   ほかの手は MultiPV で探す。手順の途中の局面なので、ALT_MS で打ち切る (エンジンが MultiPV の探索から戻らない局面があるため)。
   const ALT_MS = 1000;
-  async function shortest(pos, m0, L0) {
-    if (mudaMode) { const c = [];
-      for (const m of await mates(pos)) { const q = TS.apply(pos, m), L = await lenAfterCheck(q); if (L !== null) c.push({ m, q, L }); }
+  async function shortest(pos, m0, L0, mm) {
+    if (mm) { const c = [];
+      for (const m of await mates(pos)) { const q = TS.apply(pos, m), L = await lenAfterCheck(q, mm); if (L !== null) c.push({ m, q, L }); }
       const min = Math.min(...c.map(x => x.L)); return c.filter(x => x.L === min); }
     const res = await KH.solve(TS.toSfen(pos), MULTIPV, ALT_MS), out = [{ m: m0, q: TS.apply(pos, m0), L: L0 }], seen = new Set([m0]);
     for (const x of res.multi) { if (!(x.mate > 0) || seen.has(x.pv[0])) continue; seen.add(x.pv[0]);
       const q = TS.apply(pos, x.pv[0]);                              // エンジンの示す手数が同じなら同じ手数。長いときは、本当に長いかを受けを全部調べて確かめる
-      if (x.mate - 1 === L0 || await lenAfterCheck(q) === L0) out.push({ m: x.pv[0], q, L: L0 }); }
+      if (x.mate - 1 === L0 || await lenAfterCheck(q, mm) === L0) out.push({ m: x.pv[0], q, L: L0 }); }
     return out;
   }
   // 玉方の手番の局面で、手数がいちばん長い受け [{ d, len (d を含めた手数) }] (無駄合除去のあとは、無駄合を除く)
-  async function longest(q) {
+  async function longest(q, mm) {
     let c = [];
-    if (mudaMode) c = (await MUDA.detail(q)).replies.filter(x => !x.muda && x.len !== null).map(x => ({ d: x.d, len: 2 * x.len }));
+    if (mm) c = (await MUDA.detail(q)).replies.filter(x => !x.muda && x.len !== null).map(x => ({ d: x.d, len: 2 * x.len }));
     else for (const d of TS.moves(q)) { const r = await KH.solve(TS.toSfen(TS.apply(q, d)), 1); if (r.kind === "mate") c.push({ d, len: 1 + r.pv.length }); }
     const max = Math.max(...c.map(x => x.len)); return c.filter(x => x.len === max);
   }
   // いちばん上の手とその先 ({ line, surplus (駒余り) })。詰み上がりなら line は空。詰まなければ null。
   //   攻方の持駒が、残りの攻方の手の数より多ければ、どう指しても駒が余る (1 手で打てる駒は 1 枚) ので、比べずに最初の手を採る。
-  const memo = (tag, fn) => async pos => { const k = (mudaMode ? "M" : "N") + tag + TS.toSfen(pos); if (!bestCache.has(k)) bestCache.set(k, await fn(pos)); return bestCache.get(k); };
-  const bestA = memo("A", async pos => {                           // 攻方: 駒余りになる手があれば、それ。無ければ最初の手
+  const memo = (tag, fn) => async (pos, mm) => { const k = (mm ? "M" : "N") + tag + TS.toSfen(pos); if (!bestCache.has(k)) bestCache.set(k, await fn(pos, mm)); return bestCache.get(k); };
+  const bestA = memo("A", async (pos, mm) => {                           // 攻方: 駒余りになる手があれば、それ。無ければ最初の手
     let first = null, m0 = null, L0 = null;
-    if (!mudaMode) {                                               // まずエンジンが 1 本で返す手を調べる。それで駒が余るなら、ほかの手は調べなくてよい
+    if (!mm) {                                                     // まずエンジンが 1 本で返す手を調べる。それで駒が余るなら、ほかの手は調べなくてよい
       const res = await KH.solve(TS.toSfen(pos), 1); if (res.kind !== "mate") return null;
-      m0 = res.pv[0]; L0 = res.pv.length - 1; const r = await bestD(TS.apply(pos, m0));
+      m0 = res.pv[0]; L0 = res.pv.length - 1; const r = await bestD(TS.apply(pos, m0), mm);
       if (r !== null) { first = { line: [m0, ...r.line], surplus: r.surplus }; if (first.surplus || handCount(pos) > (L0 + 2) / 2) return first; } }
-    const c = await shortest(pos, m0, L0); if (!c.length) return first;
+    const c = await shortest(pos, m0, L0, mm); if (!c.length) return first;
     const sure = handCount(pos) > (c[0].L + 2) / 2;
-    for (const x of c) { if (x.m === m0) continue; const r = await bestD(x.q); if (r === null) continue; const cur = { line: [x.m, ...r.line], surplus: r.surplus };
+    for (const x of c) { if (x.m === m0) continue; const r = await bestD(x.q, mm); if (r === null) continue; const cur = { line: [x.m, ...r.line], surplus: r.surplus };
       if (sure || cur.surplus) return cur; if (first === null) first = cur; }
     return first; });
-  const bestD = memo("D", async q => {                             // 玉方: 駒余りにならない受けがあれば、それ。無ければ最初の受け
+  const bestD = memo("D", async (q, mm) => {                             // 玉方: 駒余りにならない受けがあれば、それ。無ければ最初の受け
     const end = { line: [], surplus: handCount(q) > 0 };
     if (!TS.moves(q).length) return end;
-    const c = await longest(q); if (!c.length) return mudaMode ? end : null;                    // 無駄合除去のあとは、受けが無駄合だけなら詰み上がり
+    const c = await longest(q, mm); if (!c.length) return mm ? end : null;                    // 無駄合除去のあとは、受けが無駄合だけなら詰み上がり
     const sure = handCount(q) > c[0].len / 2; let first = null;
-    for (const x of c) { const r = await bestA(TS.apply(q, x.d)); if (r === null) continue; const cur = { line: [x.d, ...r.line], surplus: r.surplus };
+    for (const x of c) { const r = await bestA(TS.apply(q, x.d), mm); if (r === null) continue; const cur = { line: [x.d, ...r.line], surplus: r.surplus };
       if (sure || !cur.surplus) return cur; if (first === null) first = cur; }
     return first; });
   // 一覧の行 { move, next (指したあとの局面), line (仮の手順), surplus, exact } を、決まりどおりに並べる。
   //   同じ手数の行が複数あるときは、その行の手順を決まりどおりに取り直して、駒余りを比べる。いちばん上の行の手順は、必ず決まりどおりにする。
-  const exactRow = async (r, attackerMoved) => { if (r.exact) return; const b = attackerMoved ? await bestD(r.next) : await bestA(r.next);
+  const exactRow = async (r, attackerMoved, mm) => { if (r.exact) return; const b = attackerMoved ? await bestD(r.next, mm) : await bestA(r.next, mm);
     if (b !== null) { r.line = [r.move, ...b.line]; r.surplus = b.surplus; } r.exact = true; };
-  async function arrange(rows, attackerMoved) {
-    for (const r of rows) if (rows.some(o => o !== r && o.line.length === r.line.length)) await exactRow(r, attackerMoved);
+  async function arrange(rows, attackerMoved, mm) {
+    for (const r of rows) if (rows.some(o => o !== r && o.line.length === r.line.length)) await exactRow(r, attackerMoved, mm);
     rows.sort(attackerMoved ? cmpA : cmpD);
-    if (rows.length) await exactRow(rows[0], attackerMoved);
+    if (rows.length) await exactRow(rows[0], attackerMoved, mm);
     return rows;
   }
-  // prefix まで進めた局面の変化。[{ move, line (初手からの手順), exact (手順が決まりどおりか) }]
+  // prefix まで進めた局面の変化。[{ move, line (初手からの手順), exact (手順が決まりどおりか), mm (無駄合を除いて調べたか) }]
   async function altsAt(prefix) {
-    const key = keyOf(prefix);
+    const mm = modeOf(prefix), key = keyOf(prefix, mm);
     if (altsCache.has(key)) return altsCache.get(key);
     const pos = posAt(prefix), rows = [], att = pos.turn === root.turn;
     if (att) for (const m of await mates(pos)) { const q = TS.apply(pos, m);
-      const rest = mudaMode ? (await MUDA.convAfterCheck(q) === null ? null : await mudaLineDefend(q)) : await longestDefense(q);
+      const rest = mm ? (await MUDA.convAfterCheck(q) === null ? null : await mudaLineDefend(q)) : await longestDefense(q);
       if (rest !== null) rows.push({ move: m, next: q, line: [m, ...rest], surplus: false, exact: false }); }
-    else if (mudaMode) { for (const x of (await MUDA.detail(pos)).replies) if (!x.muda && x.len !== null) { const q = TS.apply(pos, x.d);
+    else if (mm) { for (const x of (await MUDA.detail(pos)).replies) if (!x.muda && x.len !== null) { const q = TS.apply(pos, x.d);
       rows.push({ move: x.d, next: q, line: [x.d, ...(await mudaLineAttack(q) || [])], surplus: false, exact: false }); } }
     else for (const d of TS.moves(pos)) { const q = TS.apply(pos, d), r = await KH.solve(TS.toSfen(q), 1);
       if (r.kind === "mate") rows.push({ move: d, next: q, line: [d, ...r.pv], surplus: false, exact: false }); }
-    await arrange(rows, att);
-    if (rows.length > 1) { const b = att ? await bestA(pos) : await bestD(pos), i = b === null || !b.line.length ? -1 : rows.findIndex(r => r.move === b.line[0]);
+    await arrange(rows, att, mm);
+    if (rows.length > 1) { const b = att ? await bestA(pos, mm) : await bestD(pos, mm), i = b === null || !b.line.length ? -1 : rows.findIndex(r => r.move === b.line[0]);
       if (i > 0 && rows[i].line.length === rows[0].line.length && rows[i].surplus === rows[0].surplus) rows.unshift(...rows.splice(i, 1)); }   // 同じ手数・同じ駒余りの中での順番だけを替える
-    const out = rows.map(r => ({ move: r.move, next: r.next, att, line: [...prefix, ...r.line], exact: r.exact }));
+    const out = rows.map(r => ({ move: r.move, next: r.next, att, mm, line: [...prefix, ...r.line], exact: r.exact }));
     altsCache.set(key, out);
     return out;
   }
   // 行の手順を、決まりどおりの手順に取り直す (その行を選んだとき)
   async function exactAlt(a, prefix) { if (a.exact) return;
-    const b = a.att ? await bestD(a.next) : await bestA(a.next);
+    const b = a.att ? await bestD(a.next, a.mm) : await bestA(a.next, a.mm);
     if (b !== null) a.line = [...prefix, a.move, ...b.line];
     a.exact = true; }
   const row = (list, no, text, su) => { const li = document.createElement("li");
@@ -1564,10 +1568,16 @@ function main() {
     el(list).appendChild(li); return li; };
   const nameAt = (line, k) => { const pos = parseSfen(start); let prev = null; for (let i = 0; i < k - 1; i++) { prev = line[i].slice(2, 4); applyMove(pos, line[i]); } return usiToKi2(pos, line[k - 1], prev); };
   const state = t => { el("m-cand").textContent = ""; const li = document.createElement("li"); li.className = "st"; li.setAttribute("role", "status"); li.textContent = t; el("m-cand").appendChild(li); };
-  const hasAigoma = line => MUDA.pvHasAigoma(root, line);
+  // line の k 手目より先 (配列の番号 k 以降) に、玉方の合駒があるか
+  const aigomaFrom = (line, k) => { let p = root; for (let i = 0; i < line.length; i++) { if (i >= k && p.turn !== root.turn && TS.isAigoma(p, line[i])) return true; p = TS.apply(p, line[i]); } return false; };
+  // 無駄合除去を押せるか: いま表示している局面 (局面 n) から先を、まだ除去しておらず、その先の「手順」か、いま出ている「変化」の手順に合駒がある
+  const canRemoveHere = () => { if (found === null || !found.length || n >= moves.length) return false;
+    const prefix = moves.slice(0, n); if (modeOf(prefix)) return false;
+    return aigomaFrom(moves, n) || (altsCache.get(keyOf(prefix, false)) || []).some(a => aigomaFrom(a.line, n)); };
+  const removedAny = () => mudaRoots.length > 0;                  // 無駄合除去をしたか
   // ボタンの見た目は BTN.paint() だけが決める。ここでは、決めるのに要る画面の中身を教える。
-  BTN.setFacts(() => { const any = found !== null && found.some(a => hasAigoma(a.line));
-    return { position: start !== null, moves: moves.length, mates: found === null ? 0 : found.length, aigoma: any, removed: mudaMode, modal: inMode === "kifu" || inMode === "edit", editOk: ED.ok() }; });
+  BTN.setFacts(() => {
+    return { position: start !== null, moves: moves.length, mates: found === null ? 0 : found.length, aigoma: canRemoveHere(), modal: inMode === "kifu" || inMode === "edit", editOk: ED.ok() }; });
   BTN.setCancel("m-go", () => KH.stop()); BTN.setCancel("m-muda", () => KH.stop());
   BTN.setCancel("m-in", () => closeInput());
   const buttons = () => {                                          // 画面の中身が変わったら呼ぶ
@@ -1605,11 +1615,12 @@ function main() {
           try { await exactAlt(a, moves.slice(0, at)); ok = true; } catch (e) { if (e.message !== "stop" && e.message !== "timeout") console.error(e); }
           finally { clearInterval(tick); busy -= 1; picking = null; }
           if (!ok || mine !== ticket || n !== at) { refresh(); return; } }
-        setLine(a.line); paintLine();
-        picking = setTimeout(() => { picking = null; if (n === at && mine === ticket) go(at + 1); }, Math.max(0, PICK_MS - (Date.now() - t0))); }; } };
+        setLine(a.line); if (!a.mm) lineN = a.line; paintLine();
+        picking = setTimeout(() => { picking = null; if (n === at && mine === ticket) go(at + 1); }, Math.max(0, PICK_MS - (Date.now() - t0))); }; }
+    BTN.paint(); };
   const refresh = async () => {                                    // 表示の手数が変わったら、その局面から指す手を出す
     if (picking !== null && picking !== 0) { clearTimeout(picking); picking = null; }
-    paintLine();
+    paintLine(); BTN.paint();
     if (found === null || !found.length) return;
     if (n >= moves.length) { el("m-cand").textContent = ""; return; }                // 詰み上がり: 指す手は無い
     const prefix = moves.slice(0, n), hit = altsCache.get(keyOf(prefix));
@@ -1624,18 +1635,23 @@ function main() {
     if (alts === null) { if (!el("m-cand").textContent.startsWith("エンジン")) el("m-cand").textContent = ""; return; }
     found = alts; buttons();
     if (!alts.length) { state("不詰"); return; }
-    setLine(alts[0].line); n = 0; show();
+    setLine(alts[0].line); lineN = alts[0].line; n = 0; show();
   };
   el("m-go").onclick = () => { if (BTN.job() === "m-go") { KH.stop(); return; }
-    BTN.run("m-go", async () => { if (busy) await KH.stop(); mudaMode = false; clearCache(); await search(); }); };
-  // 無駄合除去: 終わるまで、いまの結果は残しておく。途中で止めたら、元の結果に戻す。
+    BTN.run("m-go", async () => { if (busy) await KH.stop(); mudaRoots = []; lineN = []; clearCache(); await search(); }); };
+  // 無駄合除去: いま表示している局面から先を、無駄合を除いて調べ直す (局面はそのまま。手順は、その局面から先を除去後の手順に替える)。
+  //   終わるまで、いまの結果は残しておく。途中で止めたら、元の結果に戻す。
   el("m-muda").onclick = () => { if (BTN.job() === "m-muda") { KH.stop(); return; }
     BTN.run("m-muda", async () => {
       if (busy) await KH.stop();
-      stop(); mudaMode = true;
-      const [alts] = await work(() => altsAt([]));
-      if (alts === null || !alts.length) { mudaMode = false; buttons(); refresh(); return; }
-      found = alts; setLine(alts[0].line); n = 0; show();
+      stop();
+      const at = n, prefix = moves.slice(0, at), r = prefix.join(" ");
+      mudaRoots.push(r);
+      const [alts] = await work(() => altsAt(prefix));
+      const att = posAt(prefix).turn === root.turn;                // 攻方の手番で詰む手が無ければ、除去をやめて元に戻す (玉方の手番で受けが無駄合だけなら、そこで詰み上がり)
+      if (alts === null || (att && !alts.length)) { mudaRoots.splice(mudaRoots.indexOf(r), 1); buttons(); refresh(); return; }
+      if (at === 0) found = alts;
+      setLine(alts.length ? alts[0].line : prefix); n = at; show();
     }); };
 
   // ---- KIFU 出力 (KIF 形式・UTF-8)。本手順は、いまの「手順」。調べ終えている変化は「変化：N手」で付ける。
@@ -1652,27 +1668,39 @@ function main() {
       else { const p = pos.board[t.charCodeAt(1) - 97][9 - Number(t[0])]; s += KIF_NAME[p.t][p.p ? 1 : 0] + (t.endsWith("+") ? "成" : "") + "(" + t[0] + (t.charCodeAt(1) - 96) + ")"; }
       out.push(String(i + 1).padStart(4) + " " + s); pos = TS.apply(pos, t); prev = to; }
     out.push(String(line.length + 1).padStart(4) + " 詰み"); return out; };
-  const kifText = () => {
+  const kifText = (main, key) => {
     const L = ["後手の持駒：" + kifHand(root.hands.w), "  ９ ８ ７ ６ ５ ４ ３ ２ １", "+---------------------------+"];
     root.board.forEach((rw, r) => L.push("|" + rw.map(p => p ? (p.s === "w" ? "v" : " ") + KIF_ZU[p.t][p.p ? 1 : 0] : " ・").join("") + "|" + KAN[r]));
     L.push("+---------------------------+", "先手の持駒：" + kifHand(root.hands.b));
     if (root.turn === "w") L.push("後手番");
-    L.push("手数----指手---------消費時間--", ...kifMoves(root, moves, 0));
-    for (let k = moves.length; k >= 1; k--) { const alts = altsCache.get(keyOf(moves.slice(0, k - 1))) || [];
-      for (const a of alts) if (a.move !== moves[k - 1]) L.push("", "変化：" + k + "手", ...kifMoves(posAt(moves.slice(0, k - 1)), a.line, k - 1)); }
+    L.push("手数----指手---------消費時間--", ...kifMoves(root, main, 0));
+    for (let k = main.length; k >= 1; k--) { const alts = altsCache.get(key(main.slice(0, k - 1))) || [];
+      for (const a of alts) if (a.move !== main[k - 1]) L.push("", "変化：" + k + "手", ...kifMoves(posAt(main.slice(0, k - 1)), a.line, k - 1)); }
     return L.join("\r\n") + "\r\n";
   };
-  el("m-kifu").onclick = () => BTN.run("m-kifu", () => { const d = new Date(), z = v => String(v).padStart(2, "0");
+  const saveKifu = text => { const d = new Date(), z = v => String(v).padStart(2, "0");
     const name = "tsumeshogi_" + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + "-" + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + ".kifu";
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([kifText()], { type: "text/plain;charset=utf-8" })); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  const kifuBefore = () => kifText(lineN, prefix => "N " + prefix.join(" "));     // 除去前: 除去する前の手順と、除去する前に調べ終えた変化
+  const kifuAfter = () => kifText(moves, keyOf);                                  // 除去後 (除去していなければ、いまの結果): いまの手順と、調べ終えた変化
+  // 棋譜出力: 無駄合除去をしたあとは、すぐ上に「除去前」「除去後」のメニューを出して選ばせる。もう一度押すと、何も出さずに閉じる。除去していなければ、すぐ出力する。
+  const closeKifuMenu = () => { el("kifu-menu").hidden = true; };
+  BTN.setCancel("m-kifu", closeKifuMenu);
+  el("m-kifu").onclick = async () => {
+    if (BTN.job() === "m-kifu") { closeKifuMenu(); BTN.end("m-kifu"); return; }
+    if (!removedAny()) { BTN.run("m-kifu", () => saveKifu(kifuAfter())); return; }
+    await BTN.begin("m-kifu"); if (BTN.job() !== "m-kifu") return;
+    stop(); el("kifu-menu").hidden = false; };
+  for (const [id, f] of [["kifu-before", kifuBefore], ["kifu-after", kifuAfter]])
+    el(id).onclick = () => { if (BTN.job() !== "m-kifu") return; const text = f(); closeKifuMenu(); saveKifu(text); BTN.end("m-kifu"); };
   // 局面を入れ替える (sfen が null なら空の盤)。局面はページの中だけに持つ。アドレスバーにも、ブラウザーにも保存しない。
   //   読み込み直す (F5、Ctrl+F5)・開き直す・「戻る」で戻ると、空の盤から始まる。
   setPosition = async sfen => {
     stop(); ticket += 1; if (busy) await KH.stop();
     start = sfen; root = sfen === null ? null : TS.parse(sfen);
     banno = sfen !== null && HAND_ORDER.reduce((v, t) => v + (parseSfen(sfen).hands.b[t] || 0), 0) > KOMADAI_MAX;
-    mudaMode = false; found = null; clearCache(); n = 0; setLine([]); el("m-cand").textContent = "";
+    mudaRoots = []; lineN = []; found = null; clearCache(); n = 0; setLine([]); el("m-cand").textContent = "";
     buttons(); show();
   };
   // ---- 「問題入力」。押すと、すぐ上に「棋譜取込」「盤面編集」のメニューを出す。メニュー・棋譜取込の札・盤面編集のどれかが出ているあいだが、
@@ -1700,6 +1728,8 @@ function main() {
     // 2 つ目のメニュー (「このまま」「クリア」): 1 つ目が消えたあと、「盤面編集」があった所のすぐ上に、その中心にそろえて出す。
     const MENU_PAD = 150, MENU_W = 2 * BW + 3 * MENU_PAD, MENU_H = BTN_H + 2 * MENU_PAD, MENU_C = L.in[0] + L.in[2] / 2, MENU_Y = L.in[1] - GAP - MENU_H;
     const menu = [MENU_C - MENU_W / 2, MENU_Y, MENU_W, MENU_H], menu2 = [MENU_C + (BW + MENU_PAD) / 2 - MENU_W / 2, MENU_Y - GAP - MENU_H, MENU_W, MENU_H];
+    // 棋譜出力のメニュー (「除去前」「除去後」): 「棋譜出力」のすぐ上。中央にそろえると画面の右へはみ出すので、右の端を「棋譜出力」の右の端にそろえる。
+    const kmenu = [L.kifu[0] + L.kifu[2] - MENU_W, L.kifu[1] - GAP - MENU_H, MENU_W, MENU_H];
 
     // 駒箱の部品を作る (一度だけ)。場所は place() が決める。
     const parts = [], mk = (tag, cls, rect) => { const e = document.createElement(tag); e.className = "mt kbp " + cls; e.hidden = true; document.body.appendChild(e); parts.push([e, rect]); return e; };
@@ -1726,7 +1756,7 @@ function main() {
     const typeOfSel = () => sel === null ? null : sel.from === "board" ? board.get(sel.sq).type : sel.type;
 
     // 場所を決める (画面の大きさが変わるたびに layout() から呼ばれる)
-    const place = (put, g) => { geo = g; for (const [e, rect] of parts) put(e, rect); put(el("in-menu"), menu); put(el("in-menu2"), menu2);
+    const place = (put, g) => { geo = g; for (const [e, rect] of parts) put(e, rect); put(el("in-menu"), menu); put(el("in-menu2"), menu2); put(el("kifu-menu"), kmenu);
       put(el("ed-ok"), [okX, okY, BW, BTN_H]); put(el("ed-cancel"), [okX + BW + GAP, okY, BW, BTN_H]); put(mark, [0, 0, L.W, L.H]); };
 
     // 四隅のかぎ形の線 (チェスの盤のページで駒を選んだときの印と同じ形: 40 の升に対して、内側へ 2、腕 10.6、角の丸み 2.1、線の太さ 1.8)
