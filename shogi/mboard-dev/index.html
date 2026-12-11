@@ -166,7 +166,7 @@ body { display: block; font-family: "Zen Maru Gothic", "Noto Koma", sans-serif; 
 </div>
 <div id="z-suji"></div><div id="z-dan"></div>
 <img id="logo" class="mt" src="images/tsumi-island-logo-transparent.png" alt="詰み探索アイランド 沖島なつみ 目隠し詰将棋 @ShogiIsland"><div id="m-cand-h" class="mt mh"><i></i>変化</div><ol id="m-cand" class="mt" role="listbox"></ol><div id="m-line-h" class="mt mh"><i></i>手順</div><ol id="m-line" class="mt"></ol>
-<button id="m-in" class="mt" type="button">問題入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled>無駄合除去</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
+<button id="m-in" class="mt" type="button">問題入力</button><button id="m-go" class="mt" type="button">詰み探索</button><button id="m-muda" class="mt" type="button" disabled hidden>無駄合除去</button><button id="m-kifu" class="mt" type="button" disabled>棋譜出力</button>
 <div id="in-menu" class="mt inm" hidden><button id="in-kifu" type="button">棋譜取込</button><button id="in-edit" type="button">盤面編集</button></div>
 <div id="in-menu2" class="mt inm" hidden><button id="in-keep" type="button">このまま</button><button id="in-clear" type="button">クリア</button></div>
 <div id="kifu-menu" class="mt inm" hidden><button id="kifu-before" type="button">除去前</button><button id="kifu-after" type="button">除去後</button></div>
@@ -680,7 +680,8 @@ function layout(tsume, banno) {
   put(svg, [L.board[0], L.board[1], L.board[2] + L.dan[2] + L.komadai[2], L.board[3]]);
   for (const id of ["bar", "paste"]) el(id).style.setProperty("--cell", cell + "px");
   [...el("bar").children].forEach((b, i) => put(b, L.nav[i]));
-  put(el("m-in"), L.in); put(el("m-go"), L.go); put(el("m-muda"), L.muda); put(el("m-kifu"), L.kifu); put(el("logo"), L.logo); put(el("m-cand-h"), L.candHead); put(el("m-line-h"), L.lineHead);
+  { const x0 = L.in[0], x1 = L.kifu[0] + L.kifu[2], g = L.go[0] - L.in[0] - L.in[2], w = (x1 - x0 - 2 * g) / 3;   // 無駄合除去ボタンを外したので、3 個で同じ幅を分ける
+    put(el("m-in"), [x0, L.in[1], w, L.in[3]]); put(el("m-go"), [x0 + w + g, L.go[1], w, L.go[3]]); put(el("m-kifu"), [x0 + 2 * (w + g), L.kifu[1], w, L.kifu[3]]); } put(el("logo"), L.logo); put(el("m-cand-h"), L.candHead); put(el("m-line-h"), L.lineHead);
   for (const id of ["m-cand", "m-line"]) { const v = id === "m-cand" ? L.cand : L.line; put(el(id), v); el(id).style.setProperty("--row", v[3] / v[4] * u - 0.05 * cell / v[4] + "px"); }
   put(el("paste"), L.board);
   // 座標: 筋の数字は盤の上、段の字は盤の右 (升目の中心にそろえる)
@@ -1638,7 +1639,7 @@ function main() {
     setLine(alts[0].line); lineN = alts[0].line; n = 0; show();
   };
   el("m-go").onclick = () => { if (BTN.job() === "m-go") { KH.stop(); return; }
-    BTN.run("m-go", async () => { if (busy) await KH.stop(); mudaRoots = []; lineN = []; clearCache(); await search(); }); };
+    BTN.run("m-go", async () => { if (busy) await KH.stop(); mudaRoots = [""]; lineN = []; clearCache(); await search(); }); };   // dev: 詰み探索の中で無駄合を除く (開始局面から先をすべて除去した結果を出す)
   // 無駄合除去: いま表示している局面から先を、無駄合を除いて調べ直す (局面はそのまま。手順は、その局面から先を除去後の手順に替える)。
   //   終わるまで、いまの結果は残しておく。途中で止めたら、元の結果に戻す。
   el("m-muda").onclick = () => { if (BTN.job() === "m-muda") { KH.stop(); return; }
@@ -1689,7 +1690,7 @@ function main() {
   BTN.setCancel("m-kifu", closeKifuMenu);
   el("m-kifu").onclick = async () => {
     if (BTN.job() === "m-kifu") { closeKifuMenu(); BTN.end("m-kifu"); return; }
-    if (!removedAny()) { BTN.run("m-kifu", () => saveKifu(kifuAfter())); return; }
+    { BTN.run("m-kifu", () => saveKifu(kifuAfter())); return; }   // dev: 結果は初めから無駄合除去後なので、そのまま出力する
     await BTN.begin("m-kifu"); if (BTN.job() !== "m-kifu") return;
     stop(); el("kifu-menu").hidden = false; };
   for (const [id, f] of [["kifu-before", kifuBefore], ["kifu-after", kifuAfter]])
