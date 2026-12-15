@@ -1,4 +1,5 @@
-# つようら王11micro と 11mini の対局。実行するときに、1 手の制限 (秒かノード)、その値、総局数、同時に流す本数を選ぶ。
+# つようら王11micro と 11mini の対局。実行するときに、組み合わせ、1 手の制限 (秒かノード)、その値、総局数、同時に流す本数、
+# 開始局面 (SFEN。空なら平手の初期局面) を選ぶ。
 # 結果 (全部の CSA と summary.txt) は、実行結果のページのアーティファクト "result" からダウンロードする。
 # 集計は、実行結果のページの要約にも出る。
 name: tuyouraou-match
@@ -6,6 +7,14 @@ name: tuyouraou-match
 on:
   workflow_dispatch:
     inputs:
+      pair:
+        description: "組み合わせ"
+        type: choice
+        options:
+          - mini 対 micro (先後交互)
+          - mini 対 mini
+          - micro 対 micro
+        default: mini 対 micro (先後交互)
       limit:
         description: "1 手の制限の種類"
         type: choice
@@ -14,7 +23,7 @@ on:
           - ノード
         default: 秒
       value:
-        description: "1 手の秒数 (秒のとき) またはノード数 (ノードのとき)"
+        description: "1 手の秒数 (秒のとき。0.1 のような小数も可) またはノード数 (ノードのとき)"
         required: true
         default: "1"
       games:
@@ -25,6 +34,10 @@ on:
         description: "同時に流す本数 (1〜20)"
         required: true
         default: "10"
+      sfen:
+        description: "開始局面の SFEN (空なら平手の初期局面)"
+        required: false
+        default: ""
 
 jobs:
   setup:
@@ -65,21 +78,28 @@ jobs:
             shogi/engine/tuyouraou-11mini-linux
       - name: 対局
         env:
+          PAIR: ${{ inputs.pair }}
           LIMIT: ${{ inputs.limit }}
           LIMIT_VALUE: ${{ inputs.value }}
           TOTAL_GAMES: ${{ inputs.games }}
           SHARDS: ${{ inputs.shards }}
           SHARD: ${{ matrix.shard }}
+          START_SFEN: ${{ inputs.sfen }}
         run: |
           chmod +x shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa/tuyouraou-11micro
           chmod +x shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa/tuyouraou-11mini
+          case "$PAIR" in
+            "mini 対 mini") PAIR_ARG="mini-mini" ;;
+            "micro 対 micro") PAIR_ARG="micro-micro" ;;
+            *) PAIR_ARG="mini-micro" ;;
+          esac
           if [ "$LIMIT" = "ノード" ]; then
             LIMIT_ARG="--nodes"
           else
             LIMIT_ARG="--seconds"
           fi
-          python3 .github/workflows/tuyouraou_match.py play --shard "$SHARD" --shards "$SHARDS" \
-            --games "$TOTAL_GAMES" "$LIMIT_ARG" "$LIMIT_VALUE" --out "match_out/run${{ github.run_id }}"
+          python3 .github/workflows/tuyouraou_match.py play --pair "$PAIR_ARG" --shard "$SHARD" --shards "$SHARDS" \
+            --games "$TOTAL_GAMES" "$LIMIT_ARG" "$LIMIT_VALUE" --sfen "$START_SFEN" --out "match_out/run${{ github.run_id }}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
