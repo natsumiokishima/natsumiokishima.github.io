@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """tuyouraou_match.py - つようら王11micro と つようら王11mini を、GitHub Actions の上で対局させ、結果を集計する。
+組み合わせは mini 対 micro (既定)、mini 対 mini、micro 対 micro から選ぶ (--pair)。
 
 置き場所: リポジトリの .github/workflows/ (tuyouraou-match.yml と同じフォルダ)。
 実行: GitHub Actions のワークフロー tuyouraou-match.yml が、リポジトリのルートをカレントフォルダにして呼ぶ。
 
 使い方 (ワークフローの中で):
   python3 .github/workflows/tuyouraou_match.py play --shard 3 --shards 10 --games 400 --seconds 1 --out match_out
+  python3 .github/workflows/tuyouraou_match.py play --pair mini-mini --shard 3 --shards 10 --games 400 --seconds 0.1 --out match_out
+  python3 .github/workflows/tuyouraou_match.py play --sfen "lnsgkgsnl/1r5b1/ppppppppp/9/9/2P6/PP1PPPPPP/1B5R1/LNSGKGSNL w - 2" ...
   python3 .github/workflows/tuyouraou_match.py summary --in result --out result/summary.txt
 
 play: 総局数 --games を --shards 本のジョブに分けたうちの、--shard 番目のジョブの分を指す。
   - 1 本のジョブの局数は、総局数 ÷ ジョブ数 を切り上げ、さらに偶数に切り上げた数 (先後を同じ数にするため)。
-  - 局ごとに先後を入れ替える (1 局目は micro が先手)。開始局面は平手。定跡は使わない。
+  - --pair で組み合わせを選ぶ。mini-micro (既定): micro と mini。局ごとに先後を入れ替える (1 局目は micro が先手)。
+    mini-mini / micro-micro: 同じエンジンを 2 つ起動し、先手と後手を指させる (局ごとに 2 つの先後を入れ替える)。
+  - 開始局面は、--sfen が無いか空なら平手の初期局面。--sfen に SFEN を渡すと、どの局もその局面から始める
+    (先頭の "sfen " は付けても付けなくてもよい)。読めない SFEN、手番でない側の玉に王手がかかっている局面、
+    手番の側に指せる手が無い局面は、1 局も指す前に、渡された文字列と理由を出して止まる。定跡は使わない。
   - 1 手の制限は、--seconds のときは go movetime (秒数)、--nodes のときは go nodes (ノード数)。どちらか一方を指定する。
     エンジンが考えている間、相手のエンジンは考えない (先読みなし)。
   - 1 局ずつ CSA ファイル (V3.0) を --out に書く。名前は sNN_gNNN_先手_後手.csa (ジョブの番号と局の番号で一意)。
-  - 引き分けの手数は --plies 手 (既定 320)。この手数を指し終えたら %MAX_MOVES。エンジンにも MaxMovesToDraw で同じ手数を伝える。
+  - 引き分けの手数は --plies 手 (既定 320)。開始局面から この手数を指し終えたら %MAX_MOVES。エンジンには
+    MaxMovesToDraw で、SFEN の手数を足した手数 (SFEN の手数 − 1 + --plies) を伝える (平手の初期局面なら --plies と同じ)。
   - 千日手 (同じ局面が 4 回) は %SENNICHITE。そのうち一方が王手を続けていたときは、王手をした側の反則負け
     (%+ILLEGAL_ACTION / %-ILLEGAL_ACTION。CSA の仕様に連続王手の千日手の記号は無いので、反則行為の記号を使い、
     内容をコメントに書く)。
@@ -23,6 +31,8 @@ play: 総局数 --games を --shards 本のジョブに分けたうちの、--sh
   - ジョブには 6 時間の上限がある。--stop-minutes 分 (既定 330) を超えそうなら、次の局を始めずに終える
     (それまでの局は残る)。秒でもノードでも同じ (経過時間と、それまででいちばん長かった局の時間で決める)。
 summary: --in の下にある CSA を全部読み、勝敗、得点率、レーティング差と 95% 信頼区間を --out に書き、画面にも出す。
+  先手と後手の名前の組み合わせごとに分けて集計する。mini 対 micro は mini から見た結果 (これまでと同じ)。
+  同じエンジンどうし (mini 対 mini など) は、先手から見た結果 (先手の勝敗、得点率、先手 − 後手のレーティング差)。
   環境変数 GITHUB_STEP_SUMMARY があれば (GitHub Actions の中)、同じ内容を実行結果のページの要約にも書く。
 
 CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-shogi.org/protocol/record_v3.html):
@@ -30,6 +40,8 @@ CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-
   (--nodes のときは $TIME を書かず、その場所に $NOTE:1手 N ノード (go nodes) と書く。CSA V3.0 に
   ノード数の制限を書く欄は無いので、仕様にある自由記述の欄 $NOTE を使う。)
   指し手の行、T の行 (その手に使った秒数。小数 3 桁まで)、'** の行 (評価値、読み筋、#ノード数) を手ごとに書く。
+  開始局面が平手の初期局面でないときは、PI の代わりに P1〜P9、P+、P- (持駒) と手番の行で局面を書き、
+  その前に注釈の行 'SFEN <開始局面の SFEN> を書く (summary が開始局面を示すために読む)。
   評価値は先手から見た整数。詰みの評価値は ±(32000 − 詰みまでの手数) で書く (32000 はやねうら王の詰みの値)。
   読み筋は、指した手のあとに続く手順 (相手の手から)。終局は % の行。
 
@@ -49,6 +61,12 @@ CSA の書き方 (CSA 標準棋譜ファイル形式 V3.0: http://www2.computer-
                  同じ局面の出現回数を自分で数える。
   - 2026-12-09.1 [追加] play に --nodes (go nodes) を足す。--seconds とどちらか一方を指定する。--seconds のときの
                  動作と CSA は変えない。--nodes のときの CSA は $TIME の代わりに $NOTE に制限を書く。
+  - 2026-12-15.1 [追加] play に --pair (mini-micro / mini-mini / micro-micro) を足す。既定の mini-micro の動作と
+                 CSA は変えない。summary は先手と後手の名前の組み合わせごとに集計する (mini 対 micro の集計の
+                 文はこれまでと同じ)。
+  - 2026-12-15.2 [追加] play に --sfen (開始局面) を足す。無いか空なら、これまでと同じ平手の初期局面で、CSA も
+                 変えない。summary は、手番の行 (+ / -) から開始局面の手番を読んで勝敗を決め、平手の初期局面で
+                 ない組には開始局面の行を足す。
 """
 from __future__ import annotations
 
@@ -66,7 +84,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-SCRIPT_VERSION = "2026-12-09.1"
+SCRIPT_VERSION = "2026-12-15.2"
 
 # ---------------------------------------------------------------- 定数
 ENGINE_DIR = Path("shogi") / "engine"
@@ -77,6 +95,11 @@ ENGINES = {
              "path": ENGINE_DIR / "tuyouraou-11mini-linux" / "9.80git-c1b80eaa" / "tuyouraou-11mini"},
 }
 ORDER = ("micro", "mini")             # 1 局目の先手、後手
+PAIRS = {                             # --pair の値: (1 局目の先手、後手)。局ごとに入れ替える
+    "mini-micro": ORDER,
+    "mini-mini": ("mini", "mini"),
+    "micro-micro": ("micro", "micro"),
+}
 HASH_MB = 1024                        # エンジンの既定値と同じ
 MATE_VALUE = 32000                    # やねうら王の詰みの値
 STOP_GRACE = 30.0                     # 指定の時間を過ぎても bestmove が来ないとき、stop を送るまでの秒数
@@ -285,10 +308,11 @@ class Engine:
             if stop(line):
                 return
 
-    def think(self, moves: list, go: dict):
+    def think(self, moves: list, go: dict, sfen=None):
         """局面を送って考えさせ、(bestmove, 最後の info の辞書, かかった秒数) を返す。
-        go は {"movetime": ミリ秒} か {"nodes": ノード数}。"""
-        self.send("position startpos" + (" moves " + " ".join(moves) if moves else ""))
+        go は {"movetime": ミリ秒} か {"nodes": ノード数}。sfen は開始局面 (None なら平手の初期局面)。"""
+        base = "position startpos" if sfen is None else f"position sfen {sfen}"
+        self.send(base + (" moves " + " ".join(moves) if moves else ""))
         start = time.monotonic()
         if "nodes" in go:
             self.send(f"go nodes {go['nodes']}")
@@ -453,9 +477,51 @@ def repetition_result(keys: list, checks: list):
     return "%SENNICHITE", None
 
 
-def play_game(black: Engine, white: Engine, go: dict, max_plies: int, progress, game_label: str) -> dict:
-    """1 局を指す。CSA の本体 (指し手から終局まで) の行と、結果を返す。"""
-    board = cshogi.Board()
+def check_sfen(given: str):
+    """開始局面の SFEN を確かめる。空なら None (平手の初期局面)。先頭の "sfen " は外す。
+    使えない局面なら ValueError (理由つき)。"""
+    s = " ".join((given or "").split())
+    if s.startswith("sfen "):
+        s = s[5:]
+    if not s:
+        return None
+    if len(s.split()) < 3:
+        raise ValueError("盤面・手番・持駒の 3 つの欄が要る")
+    try:
+        board = cshogi.Board(s)
+    except Exception as exc:
+        raise ValueError(f"SFEN として読めない ({exc})")
+    tk = s.split()
+    other = cshogi.Board(" ".join([tk[0], "w" if tk[1] == "b" else "b"] + tk[2:]))   # 手番だけを替えた局面
+    if other.is_check():
+        raise ValueError("手番でない側の玉に王手がかかっている (対局では起きない局面)")
+    if not list(board.legal_moves):
+        raise ValueError("手番の側に指せる手が無い")
+    return s
+
+
+def sfen_move_number(sfen: "str | None") -> int:
+    """Verbatim from nagisa3_selfplay.py 0.2.0."""
+    if not sfen:
+        return 1
+    toks = sfen.split()
+    if len(toks) < 4:
+        return 1
+    try:
+        return max(1, int(toks[3]))
+    except ValueError:
+        return 1
+
+
+def absolute_draw_ply(start_move_number: int, plies: int, forced: int) -> int:
+    """Verbatim from nagisa3_selfplay.py 0.2.0."""
+    return start_move_number - 1 + forced + plies
+
+
+def play_game(black: Engine, white: Engine, go: dict, max_plies: int, progress, game_label: str,
+              sfen=None) -> dict:
+    """1 局を指す。CSA の本体 (指し手から終局まで) の行と、結果を返す。sfen は開始局面 (None なら平手の初期局面)。"""
+    board = cshogi.Board() if sfen is None else cshogi.Board(sfen)
     moves, body = [], []
     keys, checks = [position_key(board)], [None]
     result = None                       # "black" / "white" / "draw" / None (中断)
@@ -471,7 +537,7 @@ def play_game(black: Engine, white: Engine, go: dict, max_plies: int, progress, 
         mover_black = board.turn == cshogi.BLACK
         progress.set_note(f"{game_label} {ply} 手目 ({eng.name})")
         try:
-            best, info, spent = eng.think(moves, go)
+            best, info, spent = eng.think(moves, go, sfen)
         except EngineDead as exc:
             body.append(f"' 中断: {exc}")
             end, result = "%CHUDAN", None
@@ -524,7 +590,7 @@ def play_game(black: Engine, white: Engine, go: dict, max_plies: int, progress, 
 
 
 def csa_header(black_name: str, white_name: str, start: datetime, finish: datetime,
-               seconds, nodes, max_plies: int) -> list:
+               seconds, nodes, max_plies: int, sfen=None) -> list:
     if nodes is not None:
         limit = f"$NOTE:1手 {nodes} ノード (go nodes)"   # CSA V3.0 にノード数の欄は無い
     else:
@@ -537,9 +603,14 @@ def csa_header(black_name: str, white_name: str, start: datetime, finish: dateti
             f"$END_TIME:{finish.strftime('%Y/%m/%d %H:%M:%S')}",
             limit,
             f"$MAX_MOVES:{max_plies}",
-            "$JISHOGI:27",
-            "PI",
-            "+"]
+            "$JISHOGI:27"] + csa_position(sfen)
+
+
+def csa_position(sfen) -> list:
+    """開始局面の行。平手の初期局面なら PI と +。それ以外は 'SFEN の注釈、P1〜P9、P+、P-、手番。"""
+    if sfen is None:
+        return ["PI", "+"]
+    return [f"'SFEN {sfen}"] + [line for line in cshogi.Board(sfen).csa_pos().splitlines() if line.strip()]
 
 
 # ---------------------------------------------------------------- play
@@ -552,10 +623,17 @@ def shard_games(total: int, shards: int) -> int:
 def cmd_play(args) -> int:
     started = time.monotonic()
     print(f"tuyouraou_match.py 版 {SCRIPT_VERSION}  play", flush=True)
-    for key in ORDER:
+    order = PAIRS[args.pair]
+    same = order[0] == order[1]
+    for key in sorted(set(order)):
         path = ENGINES[key]["path"]
         if not path.is_file():
             raise SystemExit(f"エンジンが見つからない: {path} (リポジトリのルートで実行してください)")
+    try:
+        sfen = check_sfen(args.sfen)
+    except ValueError as exc:
+        raise SystemExit(f"--sfen の局面を使えない: {exc}\n  渡された文字列: {args.sfen!r}")
+    draw_ply = absolute_draw_ply(sfen_move_number(sfen), args.plies, 0)
     games = shard_games(args.games, args.shards)
     threads = args.threads or os.cpu_count() or 1
     if args.nodes is not None:
@@ -566,16 +644,20 @@ def cmd_play(args) -> int:
         limit_text = f"1 手 {args.seconds:g} 秒"
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"ジョブ {args.shard}/{args.shards}: {games} 局 (総局数 {args.games})、{limit_text}、"
+    pair_text = f"{ENGINES[order[0]]['name']} 対 {ENGINES[order[1]]['name']}" + ("" if same else " (先後交互)")
+    print(f"ジョブ {args.shard}/{args.shards}: {pair_text}、{games} 局 (総局数 {args.games})、{limit_text}、"
           f"Threads {threads}、USI_Hash {args.hash} MB、引き分け {args.plies} 手、"
           f"打ち切り {args.stop_minutes:g} 分", flush=True)
+    print(f"開始局面: {'平手の初期局面' if sfen is None else 'sfen ' + sfen}"
+          + ("" if draw_ply == args.plies else f" (エンジンの MaxMovesToDraw {draw_ply})"), flush=True)
 
-    engines = {}
+    engines = {}                                       # 0: 1 局目の先手、1: 1 局目の後手
 
     def start_engines():
-        for key in ORDER:
-            engines[key] = Engine(key, threads, args.hash, args.plies,
-                                  out / f"s{args.shard:02d}_{ENGINES[key]['name']}.stderr.log")
+        for slot, key in enumerate(order):
+            suffix = f"_{slot + 1}" if same else ""     # 同じエンジンを 2 つ起動するときは、記録を分ける
+            engines[slot] = Engine(key, threads, args.hash, draw_ply,
+                                   out / f"s{args.shard:02d}_{ENGINES[key]['name']}{suffix}.stderr.log")
 
     def stop_engines():
         for eng in engines.values():
@@ -583,8 +665,8 @@ def cmd_play(args) -> int:
         engines.clear()
 
     start_engines()
-    for key in ORDER:
-        print(f"  {engines[key].name}: " + ", ".join(f"{k}={v}" for k, v in engines[key].settings.items()),
+    for slot in (0, 1):
+        print(f"  {engines[slot].name}: " + ", ".join(f"{k}={v}" for k, v in engines[slot].settings.items()),
               flush=True)
 
     progress = Progress(total=games, label="対局")
@@ -597,22 +679,24 @@ def cmd_play(args) -> int:
                 say(progress, f"打ち切り: 経過 {_hms(elapsed)} + いちばん長かった局 {_hms(longest)} が "
                               f"{args.stop_minutes:g} 分を超えるので、{g} 局で終える")
                 break
-            black_key, white_key = ORDER if g % 2 == 0 else ORDER[::-1]
-            black, white = engines[black_key], engines[white_key]
+            black_slot, white_slot = (0, 1) if g % 2 == 0 else (1, 0)
+            black, white = engines[black_slot], engines[white_slot]
             label = f"{g + 1} 局目"
             progress.update(g, label)
             t0 = time.monotonic()
             start = datetime.now(JST)
-            game = play_game(black, white, go, args.plies, progress, label)
+            game = play_game(black, white, go, args.plies, progress, label, sfen)
             finish = datetime.now(JST)
             longest = max(longest, time.monotonic() - t0)
             name = f"s{args.shard:02d}_g{g + 1:03d}_{black.name}_{white.name}.csa"
             lines = csa_header(black.name, white.name, start, finish, args.seconds, args.nodes,
-                               args.plies) + game["body"]
+                               args.plies, sfen) + game["body"]
             with open(out / name, "w", encoding="utf-8", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
             played += 1
-            winner = {"black": black.name, "white": white.name, "draw": "引き分け", None: "中断"}[game["result"]]
+            winner = {"black": "先手 " + black.name if same else black.name,
+                      "white": "後手 " + white.name if same else white.name,
+                      "draw": "引き分け", None: "中断"}[game["result"]]
             say(progress, f"{label}: 先手 {black.name} 後手 {white.name}  {game['end']}  {game['plies']} 手  "
                           f"勝ち {winner}  ({_hms(time.monotonic() - t0)})  → {name}")
             if game["result"] is None:                 # エンジンが止まった。立ち上げ直して続ける
@@ -629,11 +713,17 @@ def cmd_play(args) -> int:
 # ---------------------------------------------------------------- summary
 
 def read_csa(path: Path):
-    """(先手の名前, 後手の名前, 先手の得点, 終局の記号, 手数) を返す。結果の無い局 (%CHUDAN など) は得点 None。"""
-    black = white = end = None
+    """(先手の名前, 後手の名前, 先手の得点, 終局の記号, 手数, 開始局面の SFEN) を返す。
+    結果の無い局 (%CHUDAN など) は得点 None。開始局面が平手の初期局面なら SFEN は None。"""
+    black = white = end = sfen = None
     plies = 0
+    start_black = True                                  # 開始局面の手番 (手番の行 + / -)
     for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("N+"):
+        if line.startswith("'SFEN ") and sfen is None:
+            sfen = line[6:].strip()
+        elif line in ("+", "-") and plies == 0:
+            start_black = line == "+"
+        elif line.startswith("N+"):
             black = line[2:]
         elif line.startswith("N-"):
             white = line[2:]
@@ -641,7 +731,7 @@ def read_csa(path: Path):
             plies += 1
         elif line.startswith("%"):
             end = line.split(",")[0]
-    to_move_black = plies % 2 == 0                      # 平手から。終局の時点で手番の側
+    to_move_black = start_black == (plies % 2 == 0)     # 終局の時点で手番の側
     if end in ("%TORYO", "%ILLEGAL_MOVE", "%TIME_UP", "%TSUMI"):
         score = 0.0 if to_move_black else 1.0           # 手番の側の負け
     elif end == "%KACHI":
@@ -654,11 +744,52 @@ def read_csa(path: Path):
         score = 0.5
     else:
         score = None
-    return black, white, score, end, plies
+    return black, white, score, end, plies, sfen
 
 
 def elo(p: float) -> float:
     return 400.0 * math.log10(p / (1.0 - p))
+
+
+def summary_text(group: dict, max_t: float) -> list:
+    """1 つの組み合わせの集計の文を返す。group は read_csa の結果を集めたもの。"""
+    a, b = group["a"], group["b"]                        # b から見た結果を書く (同じエンジンどうしは先手から)
+    same = group["same"]
+    scores, by_color, ends, plies, skipped = (group["scores"], group["by_color"], group["ends"],
+                                              group["plies"], group["skipped"])
+    n = len(scores)
+    win = sum(1 for s in scores if s == 1.0)
+    loss = sum(1 for s in scores if s == 0.0)
+    draw = n - win - loss
+    who = "先手" if same else b
+    lines = [f"# {b} 対 {a} の結果 (tuyouraou_match.py 版 {SCRIPT_VERSION})", ""]
+    if group.get("start"):
+        lines.append(f"- 開始局面: {group['start']}")
+    lines.append(f"- 集計した局: {n} 局 ({who}の {win} 勝 {loss} 敗 {draw} 分)" if same else
+                 f"- 集計した局: {n} 局 ({b} の {win} 勝 {loss} 敗 {draw} 分)")
+    if skipped:
+        lines.append(f"- 集計から外した局 (結果の無い局): {len(skipped)} 局 — " + "、".join(skipped))
+    if n:
+        p = sum(scores) / n
+        lines.append(f"- {who}の得点率: {p * 100:.2f}%" if same else f"- {b} の得点率: {p * 100:.2f}%")
+        if not same:
+            for color, label in (("black", "先手"), ("white", "後手")):
+                c = by_color[color]
+                if c:
+                    lines.append(f"  - {b} が{label}のとき: {len(c)} 局、得点率 {sum(c) / len(c) * 100:.2f}%")
+        diff = "先手 − 後手" if same else f"{b} − {a}"
+        if 0.0 < p < 1.0 and n >= 2:
+            var = sum((s - p) ** 2 for s in scores) / n
+            se = math.sqrt(var / n)
+            lo, hi = max(p - 1.96 * se, 1e-9), min(p + 1.96 * se, 1 - 1e-9)
+            lines.append(f"- レーティング差 ({diff}): {elo(p):+.1f}  "
+                         f"(95% 信頼区間 {elo(lo):+.1f} 〜 {elo(hi):+.1f})")
+        else:
+            lines.append(f"- レーティング差: 求められない (一方が 1 局も得点していない、または局数が足りない)")
+        lines.append(f"- 平均手数: {sum(plies) / len(plies):.1f} 手 (最短 {min(plies)}、最長 {max(plies)})")
+    lines.append(f"- 終局の内訳: " + "、".join(f"{k} {v}" for k, v in sorted(ends.items(), key=lambda kv: str(kv[0]))))
+    lines.append(f"- 1 手にかかった時間の最大: {max_t:.3f} 秒")
+    return lines
 
 
 def cmd_summary(args) -> int:
@@ -666,60 +797,46 @@ def cmd_summary(args) -> int:
     files = sorted(Path(args.inp).rglob("*.csa"))
     if not files:
         raise SystemExit(f"{Path(args.inp).resolve()} に CSA が一つも無い")
-    a, b = ENGINES["micro"]["name"], ENGINES["mini"]["name"]
-    scores = []                                          # mini から見た 1 局ごとの得点
-    by_color = {"black": [], "white": []}                # mini が先手 / 後手のときの得点
-    ends, plies, skipped = {}, [], []
-    max_t = 0.0
+    micro, mini = ENGINES["micro"]["name"], ENGINES["mini"]["name"]
+    groups = {}                                          # 先手と後手の名前の組 → 集計
     progress = Progress(total=len(files), label="CSA")
     try:
         for i, path in enumerate(files, 1):
-            black, white, score, end, n = read_csa(path)
+            black, white, score, end, n, start = read_csa(path)
+            key = (tuple(sorted((str(black), str(white)))), start or "")
+            g = groups.get(key)
+            if g is None:
+                same = black == white
+                if same:
+                    a = b = black
+                elif set(key[0]) == {micro, mini}:
+                    a, b = micro, mini                   # mini から見る (これまでと同じ)
+                else:
+                    a, b = key[0][1], key[0][0]
+                g = groups[key] = {"a": a, "b": b, "same": same, "scores": [], "plies": [], "skipped": [],
+                                   "start": f"sfen {start}" if start else None,
+                                   "by_color": {"black": [], "white": []}, "ends": {}, "max_t": 0.0}
             for line in path.read_text(encoding="utf-8").splitlines():
                 if line.startswith("T"):
                     try:
-                        max_t = max(max_t, float(line[1:]))
+                        g["max_t"] = max(g["max_t"], float(line[1:]))
                     except ValueError:
                         pass
-            ends[end] = ends.get(end, 0) + 1
-            if score is None or {black, white} != {a, b}:
-                skipped.append(f"{path.name} ({end})")
+            g["ends"][end] = g["ends"].get(end, 0) + 1
+            if score is None:
+                g["skipped"].append(f"{path.name} ({end})")
             else:
-                s = score if black == b else 1.0 - score
-                scores.append(s)
-                by_color["black" if black == b else "white"].append(s)
-                plies.append(n)
+                s = score if g["same"] or black == g["b"] else 1.0 - score
+                g["scores"].append(s)
+                g["by_color"]["black" if black == g["b"] else "white"].append(s)
+                g["plies"].append(n)
             progress.update(i, path.name)
     finally:
         progress.done()
 
-    n = len(scores)
-    win = sum(1 for s in scores if s == 1.0)
-    loss = sum(1 for s in scores if s == 0.0)
-    draw = n - win - loss
-    lines = [f"# {b} 対 {a} の結果 (tuyouraou_match.py 版 {SCRIPT_VERSION})", ""]
-    lines.append(f"- 集計した局: {n} 局 ({b} の {win} 勝 {loss} 敗 {draw} 分)")
-    if skipped:
-        lines.append(f"- 集計から外した局 (結果の無い局): {len(skipped)} 局 — " + "、".join(skipped))
-    if n:
-        p = sum(scores) / n
-        lines.append(f"- {b} の得点率: {p * 100:.2f}%")
-        for color, label in (("black", "先手"), ("white", "後手")):
-            c = by_color[color]
-            if c:
-                lines.append(f"  - {b} が{label}のとき: {len(c)} 局、得点率 {sum(c) / len(c) * 100:.2f}%")
-        if 0.0 < p < 1.0 and n >= 2:
-            var = sum((s - p) ** 2 for s in scores) / n
-            se = math.sqrt(var / n)
-            lo, hi = max(p - 1.96 * se, 1e-9), min(p + 1.96 * se, 1 - 1e-9)
-            lines.append(f"- レーティング差 ({b} − {a}): {elo(p):+.1f}  "
-                         f"(95% 信頼区間 {elo(lo):+.1f} 〜 {elo(hi):+.1f})")
-        else:
-            lines.append(f"- レーティング差: 求められない (一方が 1 局も得点していない、または局数が足りない)")
-        lines.append(f"- 平均手数: {sum(plies) / len(plies):.1f} 手 (最短 {min(plies)}、最長 {max(plies)})")
-    lines.append(f"- 終局の内訳: " + "、".join(f"{k} {v}" for k, v in sorted(ends.items(), key=lambda kv: str(kv[0]))))
-    lines.append(f"- 1 手にかかった時間の最大: {max_t:.3f} 秒")
-    text = "\n".join(lines) + "\n"
+    order = sorted(groups, key=lambda k: (set(k[0]) != {micro, mini}, k))   # mini 対 micro を先に
+    blocks = ["\n".join(summary_text(groups[k], groups[k]["max_t"])) for k in order]
+    text = "\n\n".join(blocks) + "\n"
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -741,6 +858,10 @@ def parse_args(argv):
     ap.add_argument("--version", action="version", version="tuyouraou_match.py " + SCRIPT_VERSION)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("play", help="1 本のジョブの分の対局を指す")
+    p.add_argument("--pair", choices=sorted(PAIRS), default="mini-micro",
+                   help="組み合わせ (既定 mini-micro: micro と mini を先後交互。mini-mini / micro-micro: 同じエンジンどうし)")
+    p.add_argument("--sfen", default="",
+                   help="開始局面の SFEN (無いか空なら平手の初期局面。先頭の sfen は付けても付けなくてもよい)")
     p.add_argument("--shard", type=int, required=True, help="このジョブの番号 (1 から)")
     p.add_argument("--shards", type=int, required=True, help="ジョブの数")
     p.add_argument("--games", type=int, required=True, help="総局数 (全部のジョブの合計)")
