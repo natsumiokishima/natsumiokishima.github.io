@@ -1,0 +1,19 @@
+# Settings read by tuyouraou-selfplay.yml and tuyouraou_selfplay.py (same folder: .github/workflows).
+# The only thing chosen at the run button is the start SFEN.
+
+[play]
+seconds = 0.1         # per move (go movetime 100)
+max_plies = 320       # counted from the start position; then the game is a draw (code 4)
+stop_minutes = 330    # no new game is started after this many minutes (5 h 30 min); job limit 6 h
+
+# number = the first character of each line (1 = mini, 2 = micro). jobs = jobs of this engine per run.
+# path is relative to the repository root. The yml checks out these two folders (sparse-checkout).
+[engines.mini]
+number = 1
+jobs = 8
+path = "shogi/engine/tuyouraou-11mini-linux/9.80git-c1b80eaa/tuyouraou-11mini"
+
+[engines.micro]
+number = 2
+jobs = 8
+path = "shogi/engine/tuyouraou-11micro-linux/9.80git-c1b80eaa/tuyouraou-11micro"

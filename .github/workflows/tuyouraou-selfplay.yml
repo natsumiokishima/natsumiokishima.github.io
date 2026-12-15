@@ -1,0 +1,82 @@
+# つようら王11mini と 11micro の自己対戦 (1 つのエンジンが先手も後手も指す)。
+# 設定 (ジョブの数、1 手の秒数、手数の上限、打ち切りの時間) は tuyouraou_selfplay.toml にある。
+# 実行するときに選ぶのは、開始局面の SFEN だけ (空欄なら平手の初期局面)。
+# 結果は、実行結果のページのアーティファクト "result" からダウンロードする:
+#   result.txt  1 局 1 行 (例 2W1: エンジン 1=mini 2=micro、先手から見た勝敗 W/L/D、終局理由 1〜6)
+#   sfen.txt    使った開始局面の SFEN (1 行)
+name: tuyouraou-selfplay
+
+on:
+  workflow_dispatch:
+    inputs:
+      sfen:
+        description: "開始局面の SFEN (空欄なら平手の初期局面)"
+        required: false
+        default: ""
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+      sfen: ${{ steps.list.outputs.sfen }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - name: 設定と SFEN の確かめ
+        id: list
+        env:
+          SFEN: ${{ inputs.sfen }}
+        run: python3 .github/workflows/tuyouraou_selfplay.py setup --sfen "$SFEN"
+
+  play:
+    needs: setup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+            shogi/engine/tuyouraou-11micro-linux
+            shogi/engine/tuyouraou-11mini-linux
+      - name: 自己対戦
+        env:
+          SFEN: ${{ needs.setup.outputs.sfen }}
+        run: |
+          python3 .github/workflows/tuyouraou_selfplay.py play --engine "${{ matrix.engine }}" \
+            --job "${{ matrix.job }}" --sfen "$SFEN" --out selfplay_out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lines-${{ matrix.engine }}-${{ matrix.job }}
+          path: selfplay_out/
+          retention-days: 1
+
+  merge:
+    needs: [setup, play]
+    if: always() && needs.setup.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lines-*
+          path: lines
+          merge-multiple: true
+      - name: まとめ
+        env:
+          SFEN: ${{ needs.setup.outputs.sfen }}
+        run: python3 .github/workflows/tuyouraou_selfplay.py merge --in lines --sfen "$SFEN" --out result
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result
+          path: result/
