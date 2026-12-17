@@ -1,0 +1,78 @@
+# Maia-2 Shogi の自己対局。毎手、合法手の選択率どおりに1手を抽選する。
+# 実行するときに、2人のレート、1局目の先後（A / B / 振り駒）、手合割、開始局面の SFEN、局数を選ぶ。
+# 平手は1局ごとに先後を交代する。駒落ちは全局同じ人が下手で、振り駒は選べない。
+# 棋譜は、実行結果のページのアーティファクト "kifu" からダウンロードする（1局1ファイル、.kifu、UTF-8）。
+name: maia2-selfplay
+
+on:
+  workflow_dispatch:
+    inputs:
+      rating_a:
+        description: "プレイヤーA のレート（800〜2799）"
+        required: true
+        default: "1600"
+      rating_b:
+        description: "プレイヤーB のレート（800〜2799）"
+        required: true
+        default: "1600"
+      side:
+        description: "1局目に先手（下手）を持つ人。furigoma は平手だけ"
+        type: choice
+        options: [A, B, furigoma]
+        default: furigoma
+      handicap:
+        description: "手合割"
+        type: choice
+        options: [平手, 香落ち, 角落ち, 飛車落ち, 飛香落ち, 二枚落ち, 四枚落ち, 六枚落ち]
+        default: 平手
+      sfen:
+        description: "開始局面の SFEN（空欄なら手合割の初期局面）"
+        required: false
+        default: ""
+      games:
+        description: "局数"
+        required: true
+        default: "2"
+      max_moves:
+        description: "手数の上限（これに達したら引き分け、終局の行は「中断」）"
+        required: true
+        default: "320"
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: onnxruntime-web を入れる
+        run: npm install --prefix .github/workflows --no-save --no-audit --no-fund onnxruntime-web@1.31.1
+      - name: model.onnx v0.2.1 を公式の Releases から取る
+        run: |
+          curl -fSL --retry 3 -o "$RUNNER_TEMP/model.onnx" \
+            https://github.com/nyoki-mtl/maia2-shogi/releases/download/v0.2.1/model.onnx
+          echo "428e9c4be79401d2f82a8890dd388d30e58d9e6421b187a5719af0e3c81ef927  $RUNNER_TEMP/model.onnx" | sha256sum -c -
+      - name: 自己対局
+        env:
+          RATING_A: ${{ inputs.rating_a }}
+          RATING_B: ${{ inputs.rating_b }}
+          SIDE: ${{ inputs.side }}
+          HANDICAP: ${{ inputs.handicap }}
+          SFEN: ${{ inputs.sfen }}
+          GAMES: ${{ inputs.games }}
+          MAX_MOVES: ${{ inputs.max_moves }}
+        run: |
+          node .github/workflows/maia2_selfplay.mjs --model "$RUNNER_TEMP/model.onnx" --out kifu \
+            --rating-a "$RATING_A" --rating-b "$RATING_B" --side "$SIDE" --handicap "$HANDICAP" \
+            --sfen "$SFEN" --games "$GAMES" --max-moves "$MAX_MOVES"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kifu
+          path: kifu/
+          if-no-files-found: ignore
