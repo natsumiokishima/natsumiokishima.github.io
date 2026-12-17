@@ -13,13 +13,15 @@
   3. 厳しい条件 a)〜f) (Coralia 指示 2026-12-17) を全て満たす作品だけを残す:
      a) 初形の王手が 2 手以上あり、詰みに至る初手は一手だけ (三手詰の全列挙と KomoringHeights の長手数余詰の検査)。
      b) 初手の後の玉方の応手 (柿木 K1.5 で無駄合を除いた合法手、有効合は駒種ごと) が 2 手以上。
-     c) b) の全ての応手に、詰ます 3 手目がちょうど一手。
-        成・不成の両方で詰む応手があれば却下する (版 2026-12-17.2)。応手ごとに KomoringHeights と一手詰の全列挙で確かめる (final_move_check)。
-     d) c) で決まる手順のうち、駒余りにならない手順 (3 手目が駒を取らず、指した後の攻方の持駒が空) がちょうど一つ。
+     c) 正解手順の最後の一手に余詰が無い: 本手順の応手の後の詰ます 3 手目がちょうど一手 (成・不成の両方で詰めば却下)。
+        KomoringHeights と一手詰の全列挙で確かめる (final_move_check)。変化の最後の一手は問わない。
+     d) 駒余りにならない手順がちょうど一つ: 本手順の応手 (詰ます 3 手目が全て駒余りなし) がちょうど一つ。
+        変化 (駒余りになる詰ます手が一つ以上ある応手) は、詰ます手が複数あってもよい。
      e) 正解手順の初手が歩でない (歩を打つ手・盤上の歩を動かす手は不可。と金を動かす手は可)。
      f) 初手が捨て駒: 空の升への手 (盤上の駒を動かす手、または打つ手) で、その升の駒を玉方が取る応手 (玉でも他の守備駒でも、
         正解でも変化でもよい) が合法手として存在する。
   4. 残った作品を <job 2 桁>.toml に、作品の SFEN をキーにして solution (正解手順) と variations (変化手順) を USI の手で書く。
+     variations の最終手は、駒余りになる手だけ (駒余りになる手とならない手があれば、駒余りになる手だけ)。
      toml は作品が 1 問以上あるときだけ書く。0 問なら toml は書かず、対局数・理由ごとの数をこのスクリプトの log (標準出力) に出す。
 時間: スクリプトの開始から 330 分 (6 時間の上限の 30 分前) を過ぎたら新しい対局を始めず、対局中・作問中のものを終えて止まる。
       345 分 (上限の 15 分前) になっても終わらなければ、その場で打ち切る (それまでに書いた toml は残る)。
@@ -31,6 +33,11 @@
 エンジンとの対話と一局の進行は tuyouraou_selfplay.py 0.1.0 の逐語の写し。
 
 版:
+  - 2026-12-17.6 [変更] variations の変化の最終手は、駒余りになる手だけを書く (駒余りにならない手は書かない。攻方は最善を尽くす。
+      Coralia 指示 2026-12-17 05:19)。判定は変えない。
+  - 2026-12-17.5 [直し] 条件 c) d) を Coralia の説明 (2026-12-17 05:14) のとおりにした。c) の余詰は正解手順の最後の一手だけに当て、
+      変化は詰ます手が複数あってもよい。d) は本手順の応手 (詰ます手が全て駒余りなし) がちょうど一つ。それまでは c) を全ての応手に当て、
+      d) で変化の中の駒余りにならない詰ます手も数えていた (8k/8g/8+B/… の ▲2三桂 を誤って落としていた)。variations は変化の詰ます手を全て書く。
   - 2026-12-17.4 [変更] toml は作品が 1 問以上あるときだけ書く。0 問なら log だけ (Coralia 指示 2026-12-17 04:30)。
       yml: 作品の無いジョブはアーティファクトを作らず、どのジョブにも作品が無ければ result も作らない。
   - 2026-12-17.3 [追加] 試走のオプション --trial-minutes N (Coralia 指示 2026-12-17 04:08)。yml にも同じ入力を足した。
@@ -72,7 +79,7 @@ ENGINE_HASH_MB = 64              # USI_Hash の下限。実行時に空きメモ
 ENGINE_HASH_MAX_MB = 1024        # USI_Hash の上限
 ENGINE_THREADS = 1               # Threads。実行時に論理コア数から決め直す (choose_resources)。
 TARGET_PLIES = 3                 # 求める詰み手数
-SCRIPT_VERSION = "2026-12-17.4"  # 納品ごとに上げる
+SCRIPT_VERSION = "2026-12-17.6"  # 納品ごとに上げる
 PROGRESS_INTERVAL = 1.0          # 進捗表示の更新間隔 [秒] (原則: 沈黙しない)
 
 # 以下は tuyouraou_selfplay.py 0.1.0 と同じ値
@@ -2551,23 +2558,26 @@ def strict_check(wsfen: str, sol: str):
         return "b) 初手の後が三手詰の構造でない", None, None
     if len(raw) < 2:
         return f"b) 無駄合を除いた玉方の応手が {len(raw)} 手 {[d for d, _ in raw]}", None, None
-    # c) 全ての応手に、詰ます 3 手目がちょうど一手 (KomoringHeights と一手詰の全列挙。成・不成の両方で詰むなら却下)
+    # d) 駒余りにならない手順がちょうど一つ: 本手順の応手 (詰ます 3 手目が全て駒余りなし) がちょうど一つ。
+    #    変化 (駒余りになる詰ます手が一つ以上ある応手) は、詰ます手が複数あってもよい (Coralia 指示 2026-12-17 05:14)
     q = R.apply_move(p, sol, validate=False)
     lines = []
-    for i, (d, ms) in enumerate(raw, 1):
-        phase_note(f"c) 応手 {i}/{len(raw)} {d}")
+    for d, ms in raw:
         r2 = R.apply_move(q, d, validate=False)
-        cert = final_move_check(R.serialize_sfen(r2), drop_promo_twins(ms)[0] if ms else "")
-        ones = cert.get("mate_in_one") or []
-        if not final_accepts(cert) or len(ones) != 1:
-            return f"c) 応手 {d} の 3 手目 {ones} ({cert['status']})", None, None
-        if len(ms) != 1:                                  # 成・不成の両方で詰むときも却下 (Coralia 指示 2026-12-17 04:01)
-            return f"c) 応手 {d} の 3 手目 {ms} (成・不成の両方で詰む)", None, None
-        lines.append((d, ones[0], r2))
-    # d) 駒余りにならない手順がちょうど一つ
-    clean = [(d, m) for d, m, r2 in lines if is_clean_mate(r2, m)]
-    if len(clean) != 1:
-        return f"d) 駒余りにならない手順が {len(clean)} 通り {[f'{d} {m}' for d, m in clean]}", None, None
+        lines.append((d, ms, r2, bool(ms) and all(is_clean_mate(r2, m) for m in ms)))
+    mains = [t for t in lines if t[3]]
+    if len(mains) != 1:
+        return f"d) 駒余りにならない手順の応手が {len(mains)} 通り {[d for d, _, _, _ in mains]}", None, None
+    # c) 正解手順の最後の一手に余詰が無い: 本手順の応手の後の詰ます手がちょうど一手 (KomoringHeights と一手詰の全列挙)。
+    #    成・不成の両方で詰むときも却下 (Coralia 指示 2026-12-17 04:01)。変化の最後の一手は問わない (Coralia 指示 2026-12-17 05:14)
+    d0, ms0, r20, _ = mains[0]
+    phase_note(f"c) 本手順の応手 {d0}")
+    cert = final_move_check(R.serialize_sfen(r20), drop_promo_twins(ms0)[0])
+    ones = cert.get("mate_in_one") or []
+    if not final_accepts(cert) or len(ones) != 1:
+        return f"c) 本手順の応手 {d0} の 3 手目 {ones} ({cert['status']})", None, None
+    if len(ms0) != 1:
+        return f"c) 本手順の応手 {d0} の 3 手目 {ms0} (成・不成の両方で詰む)", None, None
     # e) 初手が歩でない (と金は可)
     if is_drop(sol):
         moved = sol[0]
@@ -2583,23 +2593,27 @@ def strict_check(wsfen: str, sol: str):
     takers = [d for d in R.legal_moves(q) if not is_drop(d) and _dest(d) == sol[2:4]]
     if not takers:
         return f"f) 初手 {sol} の駒を取る玉方の合法手がない", None, None
-    solution = [sol, clean[0][0], clean[0][1]]
+    solution = [sol, d0, ms0[0]]
+    # variations: 本手順以外の全ての応手と、それぞれの詰ます手のうち駒余りになる手の全て (攻方は最善を尽くすので、
+    # 駒余りになる手と駒余りにならない手があれば、駒余りになる手だけを残す。Coralia 指示 2026-12-17 05:19)。
+    # 同じ升への合駒で詰ます手が全て同じなら P→L→N→S→G→B→R の最初の駒種の一つだけ (generate_floodgate_mate03.py 仕様 判定 10)、
+    # 違えば駒種ごと
     variations = []
     by_sq = {}
-    for d, m, _ in lines:
-        if d == clean[0][0]:
+    for d, ms, r2, main in lines:
+        if main:
             continue
+        ms = [m for m in ms if not is_clean_mate(r2, m)]
         if is_drop(d):
-            by_sq.setdefault(d[2:4], []).append((d, m))
+            by_sq.setdefault(d[2:4], []).append((d, ms))
         else:
-            variations.append([sol, d, m])
-    # 同じ升への合駒: 3 手目が全て同じなら P→L→N→S→G→B→R の最初の駒種の一つだけ (generate_floodgate_mate03.py 仕様 判定 10)、
-    # 駒種で 3 手目が変わるなら駒種ごとに書く
+            variations.extend([sol, d, m] for m in ms)
     for sq, items in by_sq.items():
         items.sort(key=lambda t: DROP_PRIORITY.index(t[0][0]))
-        if len({m for _, m in items}) == 1:
+        if len({tuple(sorted(ms)) for _, ms in items}) == 1:
             items = items[:1]
-        variations.extend([sol, d, m] for d, m in items)
+        for d, ms in items:
+            variations.extend([sol, d, m] for m in ms)
     return None, solution, variations
 
 
