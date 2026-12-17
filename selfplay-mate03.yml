@@ -1,0 +1,65 @@
+# つようら王11micro 同士の自己対戦 (平手の初期局面、1 手 0.1 秒、320 手まで) から三手詰を作る。
+# 15 のジョブを同時に動かす。各ジョブは 330 分 (6 時間の上限の 30 分前) を過ぎたら新しい対局を始めず、
+# 対局中・作問中のものを終えて止まる。345 分 (上限の 15 分前) になっても終わらなければ、そこで打ち切る。
+# 判定と作問は generate_floodgate_mate03.py と同じで、さらに条件 a)〜f) を満たす作品だけを残す
+# (generate_selfplay_mate03.py の先頭の説明)。
+# 試走: 実行 (run) のときに分数を入れると、その分数で新しい対局を止め、その 15 分後に打ち切る (空欄なら上の通常の時間)。
+# 結果は、実行結果のページのアーティファクト "result" (result.zip) からダウンロードする:
+#   01.toml 〜 15.toml  ジョブごとに、作品の SFEN をキーにして solution (正解手順) と variations (変化手順)
+#   toml は作品が 1 問以上できたジョブの分だけ入る。どのジョブにも作品が無ければ result は作られない。
+#   作品が 0 問のジョブの対局数・理由ごとの数は、そのジョブの log (「自己対戦と作問」の段) の最後にある。
+name: selfplay-mate03
+
+on:
+  workflow_dispatch:
+    inputs:
+      trial_minutes:
+        description: "試走の分数 (例 10、20、60)。この分数を過ぎたら計算中のものを終えて止まり、15 分後に打ち切る。空欄なら通常 (330 分、345 分)"
+        required: false
+        default: ""
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+            shogi/engine/tuyouraou-11micro-linux
+            shogi/engine/komoring-heights-linux
+      - name: 自己対戦と作問
+        env:
+          TRIAL: ${{ inputs.trial_minutes }}
+        run: |
+          python3 .github/workflows/generate_selfplay_mate03.py --job "${{ matrix.job }}" --out mate03_out \
+            ${TRIAL:+--trial-minutes "$TRIAL"}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: part-${{ matrix.job }}
+          path: mate03_out/*.toml
+          if-no-files-found: ignore
+          retention-days: 1
+
+  merge:
+    needs: play
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: part-*
+          path: result
+          merge-multiple: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result
+          path: result/
+          if-no-files-found: ignore
