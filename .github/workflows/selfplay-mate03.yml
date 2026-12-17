@@ -6,6 +6,8 @@
 # 試走: 実行 (run) のときに分数を入れると、その分数で新しい対局を止め、その 15 分後に打ち切る (空欄なら上の通常の時間)。
 # 結果は、実行結果のページのアーティファクト "result" (result.zip) からダウンロードする:
 #   01.toml 〜 15.toml  ジョブごとに、作品の SFEN をキーにして solution (正解手順) と variations (変化手順)
+#   toml は作品が 1 問以上できたジョブの分だけ入る。どのジョブにも作品が無ければ result は作られない。
+#   作品が 0 問のジョブの対局数・理由ごとの数は、そのジョブの log (「自己対戦と作問」の段) の最後にある。
 name: selfplay-mate03
 
 on:
@@ -42,6 +44,7 @@ jobs:
         with:
           name: part-${{ matrix.job }}
           path: mate03_out/*.toml
+          if-no-files-found: ignore
           retention-days: 1
 
   merge:
@@ -50,6 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v8
+        continue-on-error: true
         with:
           pattern: part-*
           path: result
@@ -58,3 +62,4 @@ jobs:
         with:
           name: result
           path: result/
+          if-no-files-found: ignore

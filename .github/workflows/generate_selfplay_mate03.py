@@ -20,6 +20,7 @@
      f) 初手が捨て駒: 空の升への手 (盤上の駒を動かす手、または打つ手) で、その升の駒を玉方が取る応手 (玉でも他の守備駒でも、
         正解でも変化でもよい) が合法手として存在する。
   4. 残った作品を <job 2 桁>.toml に、作品の SFEN をキーにして solution (正解手順) と variations (変化手順) を USI の手で書く。
+     toml は作品が 1 問以上あるときだけ書く。0 問なら toml は書かず、対局数・理由ごとの数をこのスクリプトの log (標準出力) に出す。
 時間: スクリプトの開始から 330 分 (6 時間の上限の 30 分前) を過ぎたら新しい対局を始めず、対局中・作問中のものを終えて止まる。
       345 分 (上限の 15 分前) になっても終わらなければ、その場で打ち切る (それまでに書いた toml は残る)。
       試走 (--trial-minutes N): N 分を過ぎたら新しい対局を始めず、対局中・作問中のものを終えて止まる。その 15 分後になっても
@@ -30,6 +31,8 @@
 エンジンとの対話と一局の進行は tuyouraou_selfplay.py 0.1.0 の逐語の写し。
 
 版:
+  - 2026-12-17.4 [変更] toml は作品が 1 問以上あるときだけ書く。0 問なら log だけ (Coralia 指示 2026-12-17 04:30)。
+      yml: 作品の無いジョブはアーティファクトを作らず、どのジョブにも作品が無ければ result も作らない。
   - 2026-12-17.3 [追加] 試走のオプション --trial-minutes N (Coralia 指示 2026-12-17 04:08)。yml にも同じ入力を足した。
   - 2026-12-17.2 [変更] 条件 c) で、成・不成の両方で詰む応手があれば却下する (Coralia 指示 2026-12-17 04:01)。
       それまでは成の一手と数えていた。
@@ -69,7 +72,7 @@ ENGINE_HASH_MB = 64              # USI_Hash の下限。実行時に空きメモ
 ENGINE_HASH_MAX_MB = 1024        # USI_Hash の上限
 ENGINE_THREADS = 1               # Threads。実行時に論理コア数から決め直す (choose_resources)。
 TARGET_PLIES = 3                 # 求める詰み手数
-SCRIPT_VERSION = "2026-12-17.3"  # 納品ごとに上げる
+SCRIPT_VERSION = "2026-12-17.4"  # 納品ごとに上げる
 PROGRESS_INTERVAL = 1.0          # 進捗表示の更新間隔 [秒] (原則: 沈黙しない)
 
 # 以下は tuyouraou_selfplay.py 0.1.0 と同じ値
@@ -2647,7 +2650,8 @@ def start_abort_watchdog(abort_s: float, engines: list, final_write) -> None:
         WRITE_LOCK.acquire()
         sys.stderr.write("\n")
         log(f"Aborted at {_hms(time.monotonic() - SCRIPT_START)}: {abort_s / 60:g} minutes reached "
-            f"while a game or a composition was still running. The problems written so far are kept.")
+            f"while a game or a composition was still running. The problems found so far are kept "
+            f"(no toml if there are none).")
         try:
             final_write()
         except Exception as exc:
@@ -2695,21 +2699,23 @@ def cmd_run(args) -> int:
     for line in format_resources(res_info, chosen):
         log(line)
     log(f"Stop        : no new game after {args.stop_minutes:g} minutes; abort at {args.abort_minutes:g} minutes")
-    log(f"Output      : {toml_path}")
+    log(f"Output      : {toml_path} (only when 1 problem or more)")
 
     out_dir.mkdir(parents=True, exist_ok=True)
     problems: dict = {}
     stats = {"games": 0, "mates": 0}
-    with WRITE_LOCK:
-        write_text_atomically(toml_path, problems_toml(args.job, problems, stats))
+
+    def save_toml():
+        """toml は作品が 1 問以上あるときだけ書く (Coralia 指示 2026-12-17 04:30)。0 問なら何も書かない (結果はこの log に出す)。"""
+        if problems:
+            write_text_atomically(toml_path, problems_toml(args.job, problems, stats))
     holder = [None]                    # 対局中のエンジン (打ち切りのときに止める)
 
     class _Holder:
         @property
         def proc(self):
             return holder[0].proc if holder[0] is not None else None
-    start_abort_watchdog(abort_s, [_Holder()],
-                         lambda: write_text_atomically(toml_path, problems_toml(args.job, problems, stats)))
+    start_abort_watchdog(abort_s, [_Holder()], save_toml)
 
     reasons = collections.Counter()
     failures = dropped = 0
@@ -2786,17 +2792,18 @@ def cmd_run(args) -> int:
                 problems[key] = (solution, variations)
                 reasons["problem"] += 1
                 with WRITE_LOCK:
-                    write_text_atomically(toml_path, problems_toml(args.job, problems, stats))
+                    save_toml()
                 log(f"{head} -> PROBLEM {key}  solution {' '.join(solution)}  variations {len(variations)} ({took})")
         finally:
             ticker.done()
             with WRITE_LOCK:
-                write_text_atomically(toml_path, problems_toml(args.job, problems, stats))
+                save_toml()
             if holder[0] is not None:
                 holder[0].quit()
             _ENGINE.close()
     log(f"Finished: {stats['games']} games ({stats['mates']} ended by mate, {dropped} dropped), "
-        f"{len(problems)} problems in {toml_path}, job {_hms(time.monotonic() - SCRIPT_START)}")
+        + (f"{len(problems)} problems in {toml_path}" if problems else "0 problems, no toml written")
+        + f", job {_hms(time.monotonic() - SCRIPT_START)}")
     for k, v in reasons.most_common():
         log(f"  {k}: {v}")
     return 0
