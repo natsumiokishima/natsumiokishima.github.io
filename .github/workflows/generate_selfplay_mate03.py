@@ -4,6 +4,7 @@
 
 置き場所: リポジトリの .github/workflows/ (selfplay-mate03.yml と同じフォルダ)。yml はリポジトリの根をカレントフォルダにして呼ぶ:
     python3 .github/workflows/generate_selfplay_mate03.py --job 1 --out mate03_out
+    python3 .github/workflows/generate_selfplay_mate03.py --merge parts --run-started 2026-12-17T05:40:12Z --out result
 
 1 ジョブの流れ (仕様 generate_selfplay_mate03_spec_v0_1_0.md):
   1. 対局: つようら王11micro 同士、平手の初期局面から 1 手 0.1 秒 (go movetime 100)。320 手で終局しなければ破棄。
@@ -22,6 +23,9 @@
         正解でも変化でもよい) が合法手として存在する。
   4. 残った作品を <job 2 桁>.toml に、作品の SFEN をキーにして solution (正解手順) と variations (変化手順) を USI の手で書く。
      variations の最終手は、駒余りになる手だけ (駒余りになる手とならない手があれば、駒余りになる手だけ)。
+  5. 統合 (--merge): 全ジョブの toml を一つの <YYYYMMDD_hhmmss>.toml にまとめる (実行 (run) の開始時刻、日本時間)。
+     同じ作品が二つのジョブにあれば一つだけ。作品が 0 問なら書かない。yml はこれを <YYYYMMDD_hhmmss> という名前の
+     アーティファクト (ダウンロードすると <YYYYMMDD_hhmmss>.zip) にする。
      toml は作品が 1 問以上あるときだけ書く。0 問なら toml は書かず、対局数・理由ごとの数をこのスクリプトの log (標準出力) に出す。
 時間: スクリプトの開始から 330 分 (6 時間の上限の 30 分前) を過ぎたら新しい対局を始めず、対局中・作問中のものを終えて止まる。
       345 分 (上限の 15 分前) になっても終わらなければ、その場で打ち切る (それまでに書いた toml は残る)。
@@ -33,6 +37,8 @@
 エンジンとの対話と一局の進行は tuyouraou_selfplay.py 0.1.0 の逐語の写し。
 
 版:
+  - 2026-12-17.7 [変更] ジョブごとの toml を merge ジョブで一つの <YYYYMMDD_hhmmss>.toml (実行の開始時刻、日本時間) に統合し、
+      アーティファクトの名前も <YYYYMMDD_hhmmss> にした (Coralia 指示 2026-12-17 05:37)。--merge / --run-started を追加。
   - 2026-12-17.6 [変更] variations の変化の最終手は、駒余りになる手だけを書く (駒余りにならない手は書かない。攻方は最善を尽くす。
       Coralia 指示 2026-12-17 05:19)。判定は変えない。
   - 2026-12-17.5 [直し] 条件 c) d) を Coralia の説明 (2026-12-17 05:14) のとおりにした。c) の余詰は正解手順の最後の一手だけに当て、
@@ -79,7 +85,7 @@ ENGINE_HASH_MB = 64              # USI_Hash の下限。実行時に空きメモ
 ENGINE_HASH_MAX_MB = 1024        # USI_Hash の上限
 ENGINE_THREADS = 1               # Threads。実行時に論理コア数から決め直す (choose_resources)。
 TARGET_PLIES = 3                 # 求める詰み手数
-SCRIPT_VERSION = "2026-12-17.6"  # 納品ごとに上げる
+SCRIPT_VERSION = "2026-12-17.7"  # 納品ごとに上げる
 PROGRESS_INTERVAL = 1.0          # 進捗表示の更新間隔 [秒] (原則: 沈黙しない)
 
 # 以下は tuyouraou_selfplay.py 0.1.0 と同じ値
@@ -2823,6 +2829,75 @@ def cmd_run(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- 統合 (merge ジョブ。Coralia 指示 2026-12-17 05:37)
+def run_stamp(started: str) -> str:
+    """実行 (run) の開始時刻 (GitHub API の run_started_at、例 2026-12-17T05:40:12Z) を日本時間の YYYYMMDD_hhmmss にする。"""
+    from datetime import timezone, timedelta
+    t = datetime.fromisoformat(started.strip().replace("Z", "+00:00"))
+    if t.tzinfo is None:
+        raise ValueError("time zone missing")
+    return t.astimezone(timezone(timedelta(hours=9))).strftime("%Y%m%d_%H%M%S")
+
+
+def cmd_merge(args) -> int:
+    """ジョブごとの <2 桁>.toml を一つの <YYYYMMDD_hhmmss>.toml にまとめる。作品が 0 問なら何も書かない。
+    同じ作品 (SFEN) が二つのジョブにあれば、ジョブ番号の小さい方だけを残す。
+    GITHUB_OUTPUT があれば stamp=<YYYYMMDD_hhmmss> を書く (yml がアーティファクトの名前に使う)。"""
+    import tomllib
+    try:
+        stamp = run_stamp(args.run_started)
+    except ValueError as exc:
+        log(f"--run-started {args.run_started!r}: not a time with a time zone ({exc})")
+        return 2
+    in_dir, out_dir = Path(args.merge), Path(args.out)
+    out_path = out_dir / f"{stamp}.toml"
+    if out_path.exists():
+        log(f"Output already exists, nothing written: {out_path} (resolved: {out_path.resolve()})")
+        return 2
+    gh_out = os.environ.get("GITHUB_OUTPUT")
+    if gh_out:
+        with open(gh_out, "a", encoding="utf-8") as f:
+            f.write(f"stamp={stamp}\n")
+    log(f"Run started (JST): {stamp}")
+    files = sorted(in_dir.rglob("[0-9][0-9].toml")) if in_dir.is_dir() else []
+    problems: dict = {}
+    per_job = []
+    for f in files:
+        try:
+            data = tomllib.loads(f.read_text(encoding="utf-8"))
+        except Exception as exc:
+            log(f"{f}: cannot read, skipped ({exc})")
+            continue
+        added = dup = 0
+        for sfen, item in data.items():
+            if sfen in problems:
+                dup += 1
+                continue
+            problems[sfen] = (item["solution"].split(), [v.split() for v in item.get("variations", [])])
+            added += 1
+        per_job.append(f"{f.stem} {added}")
+        log(f"{f.name}: {added} problems" + (f", {dup} already in an earlier job (dropped)" if dup else ""))
+    if not problems:
+        log(f"0 problems in {len(files)} toml file(s): nothing written, no artifact")
+        return 0
+    out = [f"# generate_selfplay_mate03.py {SCRIPT_VERSION}  run {stamp} (JST)  problems {len(problems)}  "
+           f"(jobs: {', '.join(per_job)})", ""]
+    for sfen, (solution, variations) in problems.items():
+        out.append(f"[{_toml_str(sfen)}]")
+        out.append(f"solution = {_toml_str(' '.join(solution))}")
+        if variations:
+            out.append("variations = [")
+            out.extend(f"  {_toml_str(' '.join(v))}," for v in variations)
+            out.append("]")
+        else:
+            out.append("variations = []")
+        out.append("")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_text_atomically(out_path, "\n".join(out))
+    log(f"{out_path}: {len(problems)} problems")
+    return 0
+
+
 def _natural_int(s: str) -> int:
     """A natural number (1, 2, 3, ...). Verbatim from tuyouraou_selfplay.py 0.1.0."""
     try:
@@ -2839,7 +2914,7 @@ def main() -> int:
         description="tuyouraou-11micro self-play on GitHub Actions; 3-move tsume composed from games ended by mate "
                     "(generate_floodgate_mate03.py logic + conditions a-f), written to <job>.toml.")
     ap.add_argument("--version", action="version", version=f"%(prog)s {SCRIPT_VERSION}")
-    ap.add_argument("--job", type=_natural_int, required=True, help="job number (1, 2, ...); output <job 2 digits>.toml")
+    ap.add_argument("--job", type=_natural_int, default=None, help="job number (1, 2, ...); output <job 2 digits>.toml")
     ap.add_argument("--out", required=True, help="output folder")
     ap.add_argument("--stop-minutes", type=float, default=STOP_MINUTES,
                     help=f"no new game after this many minutes (default {STOP_MINUTES})")
@@ -2848,7 +2923,19 @@ def main() -> int:
     ap.add_argument("--trial-minutes", type=float, default=None,
                     help="trial run: no new game after this many minutes, and stop even in the middle of a game or "
                          f"a composition {TRIAL_ABORT_AFTER:g} minutes later (default: off, {STOP_MINUTES} / {ABORT_MINUTES})")
+    ap.add_argument("--merge", default=None,
+                    help="merge mode: folder holding the jobs' <2 digits>.toml; writes <YYYYMMDD_hhmmss>.toml (JST) in --out")
+    ap.add_argument("--run-started", default=None,
+                    help="merge mode: start time of the run (GitHub API run_started_at, e.g. 2026-12-17T05:40:12Z)")
     args = ap.parse_args()
+    if args.merge is not None:
+        if args.run_started is None:
+            log("--merge needs --run-started")
+            return 2
+        return cmd_merge(args)
+    if args.job is None:
+        log("--job is needed (or --merge for the merge mode)")
+        return 2
     if args.trial_minutes is not None:
         if not 0 < args.trial_minutes <= STOP_MINUTES:
             log(f"--trial-minutes {args.trial_minutes:g}: give a number of minutes greater than 0 and at most {STOP_MINUTES}")
